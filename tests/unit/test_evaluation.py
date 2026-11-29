@@ -58,8 +58,15 @@ def _report(**kw):
 
 def test_reliability_levels():
     assert assess_reliability(_report())["level"] == "modest"
-    unproven = assess_reliability(_report(cv={"rank_ic_mean": 0.06, "rank_ic_ci": [-0.01, 0.12]}))
+    unproven = assess_reliability(_report(cv={"rank_ic_mean": 0.06, "rank_ic_ci": [-0.01, 0.12],
+                                              "tstat_overlap_adjusted": 1.4}))
     assert unproven["level"] == "unproven"
+    # A small positive average with no statistical support must not show numbers (t = 0.36).
+    chance = assess_reliability(_report(cv={"rank_ic_mean": 0.02, "rank_ic_ci": [-0.05, 0.09],
+                                            "tstat_overlap_adjusted": 0.36}))
+    assert chance["level"] == "no_evidence" and "not by more than chance" in chance["headline"]
+    no_t = assess_reliability(_report(cv={"rank_ic_mean": 0.06, "rank_ic_ci": [-0.01, 0.12]}))
+    assert no_t["level"] == "no_evidence"
     weak_t = assess_reliability(_report(cv={"rank_ic_mean": 0.06, "rank_ic_ci": [0.01, 0.11],
                                             "tstat_overlap_adjusted": 1.5}))
     assert weak_t["level"] == "unproven"   # range clears zero but t-stat does not
@@ -71,8 +78,12 @@ def test_reliability_levels():
 
 def test_failed_holdout_downgrades_and_is_explained():
     r = assess_reliability(_report(holdout={"rank_ic_mean": -0.04, "n_days": 120}))
-    assert r["level"] == "unproven"
+    assert r["level"] == "unproven"                      # a modest result drops one step
     assert any("untouched" in x for x in r["reasons"])
+    early = assess_reliability(_report(
+        cv={"rank_ic_mean": 0.06, "rank_ic_ci": [-0.01, 0.12], "tstat_overlap_adjusted": 1.4},
+        holdout={"rank_ic_mean": -0.04, "n_days": 120}))
+    assert early["level"] == "no_evidence"               # an early signal that failed is none
 
 
 def test_reliability_flags_small_raw_and_stale():

@@ -53,6 +53,9 @@ pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:
 @media (prefers-color-scheme:dark){.trust.modest .badge{background:#12382c;color:#3ecf9a}.trust.no_evidence .badge,.trust.none .badge{background:#3b1714}}
 .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:6px 16px;margin:10px 0 0;font-size:13px}
 .facts div span{color:var(--muted)}
+#rankTable:not(.gated) .pcol{display:none}
+.pbar{display:inline-block;width:46px;height:7px;border-radius:4px;background:var(--line);vertical-align:middle;margin-right:6px;overflow:hidden}
+.pbar i{display:block;height:100%;background:var(--accent, #6b9bff)}
 #rankTable.gated th:nth-child(3), #rankTable.gated td:nth-child(3),
 #rankTable.gated th:nth-child(4), #rankTable.gated td:nth-child(4){display:none}
 details.why summary{cursor:pointer;color:var(--accent);font-size:14px;margin-top:8px}
@@ -213,7 +216,7 @@ footer{color:var(--muted);font-size:13px;text-align:center;padding:12px 0 28px}
     <div id="gateNote" class="notice hide"></div>
     <div id="rankErr" class="err hide"></div>
     <table id="rankTable">
-      <thead><tr><th>#</th><th>Stock</th><th>Outlook</th><th class="hide-sm">Chance it beats the market</th><th class="hide-sm">Bumpiness</th></tr></thead>
+      <thead><tr><th>#</th><th>Stock</th><th>Outlook</th><th class="hide-sm">Chance it beats the market</th><th class="hide-sm">Bumpiness</th><th class="pcol hide-sm" title="Percentile against the market: 90 = higher than 90% of stocks">Trend</th><th class="pcol hide-sm" title="Higher = cheaper for its earnings and assets">Value</th><th class="pcol hide-sm" title="Higher = more profitable, less debt">Quality</th><th class="pcol hide-sm" title="Higher = more volatile">Risk</th></tr></thead>
       <tbody id="rankBody"></tbody>
     </table>
     <p id="notRanked" class="small muted hide" style="margin:10px 0 0"></p>
@@ -237,6 +240,12 @@ footer{color:var(--muted);font-size:13px;text-align:center;padding:12px 0 28px}
     <div class="facts hide" id="dPrice"></div>
     <div id="chart"></div>
     <p class="small muted" style="margin:4px 0 0">Price over the last ~6 months.</p>
+  </div>
+  <div class="card" id="dProfileCard">
+    <h2>Where it stands against the market</h2>
+    <p class="small muted" id="dProfileSub" style="margin:0 0 8px"></p>
+    <div class="alloc" id="dProfile"></div>
+    <p class="small muted" id="dProfileNote" style="margin:4px 0 0"></p>
   </div>
   <div class="card" id="dFundCard">
     <h2>Company financials</h2>
@@ -340,7 +349,9 @@ async function loadRank() {
         <td>${has ? `<div class="${r.expected_return>=0?'pos':'neg'}">${pct(r.expected_return)}</div>
             <div class="bar"><i style="width:${w}%"></i></div>` : '<span class="muted">—</span>'}</td>
         <td class="hide-sm">${r.p_up == null ? '—' : (r.p_up*100).toFixed(0)+'%'}</td>
-        <td class="hide-sm">${(r.risk*100).toFixed(0)}%</td>`;
+        <td class="hide-sm">${(r.risk*100).toFixed(0)}%</td>
+        ${['momentum','value','quality','risk'].map(k => { const v = (r.profile || {})[k];
+          return `<td class="pcol hide-sm">${v == null ? '<span class="muted">—</span>' : `<span class="pbar"><i style="width:${v}%"></i></span>${v}`}</td>`; }).join('')}`;
       tr.querySelector('b').textContent = r.symbol;
       tr.querySelector('.small').textContent = r.label || '';
       tr.onclick = () => openStock(r.instrument);
@@ -372,6 +383,26 @@ function renderTrust(rel) {
   if (f.label_type) rows.push(['Measured against', f.label_type==='excess' ? (f.benchmark || 'the market index') : 'raw returns (no index)']);
   const box = $('trustFacts'); box.innerHTML = '';
   for (const [k,v] of rows) { const d = document.createElement('div'); const s = document.createElement('span'); s.textContent = k + ': '; d.appendChild(s); d.appendChild(document.createTextNode(v)); box.appendChild(d); }
+}
+
+const FACTOR_NAMES = {momentum:'Price trend (last year)', value:'Value (cheap vs earnings and assets)', quality:'Quality (profit, cash, low debt)', growth:'Growth (sales and profit)', risk:'Risk (swings and falls)', size:'Size (company value)'};
+function renderProfile(p, symbol) {
+  const box = $('dProfile'); box.innerHTML = '';
+  const fs = p && p.factors ? Object.entries(p.factors).filter(([k,v]) => v.percentile != null) : [];
+  show('dProfileCard', fs.length > 0);
+  if (!fs.length) return;
+  for (const [k, v] of fs) {
+    const row = document.createElement('div'); row.className = 'row2';
+    const a = document.createElement('div'); a.textContent = FACTOR_NAMES[k] || k;
+    const t = document.createElement('div'); t.className = 'track'; const i = document.createElement('i');
+    i.style.width = Math.max(2, v.percentile) + '%'; t.appendChild(i);
+    const b = document.createElement('div'); b.style.textAlign = 'right'; b.textContent = v.percentile;
+    row.append(a, t, b); box.appendChild(row);
+    const w = document.createElement('div'); w.className = 'small muted'; w.style.cssText = 'margin:-3px 0 6px 0';
+    w.textContent = v.label; box.appendChild(w);
+  }
+  $('dProfileSub').textContent = `Percentile against ${p.reference.stocks} ${p.reference.market} stocks (the group the model learns from). 90 means higher than 90% of them. These are measured today, not predictions.`;
+  $('dProfileNote').textContent = p.note || '';
 }
 
 function renderFund(f) {
@@ -439,6 +470,7 @@ async function openStock(iid) {
     show('dTrust', d.is_company !== false);
     $('chart').innerHTML = spark(d.closes);
     renderFund(d.fundamentals || {});
+    renderProfile(d.profile, d.symbol);
     const ul = $('dNews'); ul.innerHTML='';
     for (const n of d.news) { const li=document.createElement('li'); li.textContent=n; ul.appendChild(li); }
     show('dNoNews', d.news.length===0);

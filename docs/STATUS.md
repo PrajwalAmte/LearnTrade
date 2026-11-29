@@ -42,6 +42,9 @@ Last reviewed against the code on 2026-11-20 (updated after fundamentals).
 | Evaluation sweep (`learntrade sweep`) | Every group x horizon x feature set x model judged by one fixed rule (CV rank IC >= 0.02, adjusted t >= 2, untouched period > 0), with the number of passes expected by chance; never replaces saved models | Unit tests; live run on the Nifty 500 (see note below) |
 | Model file safety | Model and calibrator files record library versions; a mismatch is treated as "needs retraining" instead of loading a possibly broken model | Unit tests |
 | LLM spending cap | The daily cap is kept in `data/llm_spend.json`, so it holds across restarts and terminal commands | Unit tests |
+| Market-wide model | The model learns from a broad index of the market (Nifty 500, S&P 500) separate from your own list; your list, portfolio and any single stock are scored with features normalised against the whole market. Markets without a built-in index learn from the user's list | Unit tests; live run on the Nifty 500 |
+| Factor profile | Percentiles against the market for trend, value, quality, growth, risk and size, shown for every stock (and trend and risk for funds/ETFs); measured, never gated | Unit tests; live run |
+| Fund matching | Funds are matched by ISIN, else by name with category words (large/mid/small/flexi/index/gold...) and Direct/Regular required to agree; ambiguous matches are reported as not found | Unit tests (including the Midcap vs Large and Midcap case) |
 | Web page | Demo mode, real-stock setup, ranking, stock page, update data, reliability panel, single-stock lookup | Tried in a browser |
 
 ## Implemented, experimental

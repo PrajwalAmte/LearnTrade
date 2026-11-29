@@ -14,6 +14,10 @@ from typing import Any
 MIN_UNIVERSE = 20
 MIN_MEANINGFUL_IC = 0.01   # below this the average ranking skill is indistinguishable from none
 MIN_DAYS = 500
+# "Early signal" shows forecast numbers (at half strength), so it needs real statistical support:
+# an overlap-adjusted t-stat of at least 1 (about 84% confident the average is above zero).
+# Below that, a small positive average is just what chance produces.
+MIN_T_FOR_EARLY_SIGNAL = 1.0
 
 
 def assess_reliability(report: dict[str, Any], last_bar: str | None = None,
@@ -42,6 +46,13 @@ def assess_reliability(report: dict[str, Any], last_bar: str | None = None,
             "A longer history or more stocks often helps.")
         reasons.append("Large, heavily followed stocks are the hardest to rank from price data "
                        "alone; less-followed stocks often show more.")
+    elif t_adj is None or t_adj < MIN_T_FOR_EARLY_SIGNAL:
+        level, headline = "no_evidence", (
+            "The ranking leans slightly the right way in testing, but not by more than chance "
+            "could explain, so no forecast numbers are shown. A longer history or more stocks "
+            "often helps.")
+        reasons.append(f"The test statistic is {'n/a' if t_adj is None else f'{t_adj:.1f}'}; "
+                       f"at least {MIN_T_FOR_EARLY_SIGNAL:.0f} is needed before numbers are shown.")
     elif not clears_zero:
         level, headline = "unproven", (
             "The ranking leans the right way in testing. More history will show how solid it is.")
@@ -57,6 +68,10 @@ def assess_reliability(report: dict[str, Any], last_bar: str | None = None,
                 f"(rank IC {h:+.3f}), so treat the older results with care.")
             if level == "modest":
                 level = "unproven"
+            elif level == "unproven":
+                level, headline = "no_evidence", (
+                    "The ranking leaned the right way earlier but did not hold up on the most "
+                    "recent months, so no forecast numbers are shown.")
         elif h is not None:
             reasons.append(f"It also held up on the most recent untouched months "
                            f"(rank IC {h:+.3f}).")

@@ -176,29 +176,64 @@ class Resolver:
         return self._amfi
 
     def find_fund(self, isin: str | None, name: str | None) -> dict[str, str] | None:
+        """
+        The AMFI scheme for a holding: by ISIN when there is one, else by name.
+
+        A name match must agree on what KIND of fund it is. "Midcap Fund" and "Large and
+        Midcap Fund" share almost every word but are different funds with different NAVs, so
+        category words (large, mid, small, flexi, index, gold, ...) must match exactly, as must
+        Direct/Regular when the holding says which. If several different schemes still fit
+        equally well, the fund is reported as not found rather than guessed.
+        """
         rows = self._amfi_rows()
         if isin:
             for r in rows:
                 if isin in (r["isin_growth"], r["isin_reinvest"]):
                     return r
-        if name:
-            want = _tokens(name)
-            best, score = None, 0.0
-            for r in rows:
-                have = _tokens(r["name"])
-                if not have:
-                    continue
-                s = len(want & have) / len(want | have)
-                if s > score:
-                    best, score = r, s
-            if best and score >= 0.6:
-                return best
-        return None
+        if not name:
+            return None
+        want = _tokens(name)
+        want_cat = want & _CATEGORY_WORDS
+        want_plan = want & {"DIRECT", "REGULAR"}
+        want_opt = want & _OPTION_WORDS
+        scored: list[tuple[float, int, dict[str, str]]] = []
+        for r in rows:
+            have = _tokens(r["name"])
+            if not have or (have & _CATEGORY_WORDS) != want_cat:
+                continue
+            if want_plan and not (want_plan <= have):
+                continue
+            if want_opt and not (want_opt & have):
+                continue
+            score = len(want & have) / len(want | have)
+            if score < 0.6:
+                continue
+            growth = 1 if (r["isin_growth"] not in ("", "-") and "GROWTH" in have) else 0
+            scored.append((score, growth, r))
+        if not scored:
+            return None
+        scored.sort(key=lambda t: (-t[0], -t[1]))
+        top = [t for t in scored if (t[0], t[1]) == (scored[0][0], scored[0][1])]
+        return top[0][2] if len({t[2]["code"] for t in top}) == 1 else None
+
+
+_CATEGORY_WORDS = {
+    "LARGECAP", "MIDCAP", "SMALLCAP", "FLEXICAP", "MULTICAP", "LARGE", "MID", "SMALL", "FLEXI",
+    "MULTI", "FOCUSED", "VALUE", "CONTRA", "ELSS", "DIVIDEND", "INDEX", "LIQUID", "OVERNIGHT",
+    "GILT", "BOND", "DEBT", "HYBRID", "BALANCED", "ARBITRAGE", "GOLD", "SILVER", "NIFTY", "SENSEX",
+    "NEXT", "MOMENTUM", "QUALITY", "LOWVOL", "INFRASTRUCTURE", "PHARMA", "BANKING", "TECHNOLOGY",
+    "CONSUMPTION", "MANUFACTURING", "INTERNATIONAL", "NASDAQ", "OVERSEAS", "TAX", "BLUECHIP",
+    "50", "100", "200", "250", "500", "ETF", "FOF", "MIDSMALL", "SHORT", "LONG", "DURATION",
+    "CORPORATE", "CREDIT", "PSU", "ESG", "EQUITY", "SAVINGS",
+}
+_OPTION_WORDS = {"GROWTH", "IDCW", "DIVIDEND", "PAYOUT", "REINVESTMENT"}
 
 
 def _tokens(name: str) -> set[str]:
-    stop = {"FUND", "THE", "OF", "PLAN", "OPTION", "-", "&", "AND", "SCHEME"}
-    return {t for t in re.split(r"[^A-Z0-9]+", name.upper()) if t and t not in stop}
+    stop = {"FUND", "THE", "OF", "PLAN", "OPTION", "-", "AND", "SCHEME", "MUTUAL", "FUNDS"}
+    t = name.upper().replace("&", " AND ")
+    t = re.sub(r"\b(LARGE|MID|SMALL|FLEXI|MULTI)[\s-]*CAP\b", r"\1CAP", t)
+    return {w for w in re.split(r"[^A-Z0-9]+", t) if w and w not in stop}
 
 
 def parse_amfi(text: str) -> list[dict[str, str]]:

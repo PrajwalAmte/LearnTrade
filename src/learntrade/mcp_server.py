@@ -28,7 +28,9 @@ LearnTrade ranks stocks in the user's own list by expected performance versus th
 reports how well that ranking has worked in testing. When testing found no edge, outlook and
 probability fields are null and `forecast_withheld` is true: report the order only as a sort of
 the list, never as a prediction, and do not estimate the missing numbers yourself. ETFs, funds
-and indices are never scored; for those, report the measured `price_summary` only. Start with `status` to see which markets
+and indices are never scored; for those, report the measured `price_summary` only.
+Every stock also has a `profile` of percentiles against the market (momentum, value, quality,
+growth, risk, size). These are measured facts, safe to report even when the forecast is withheld. Start with `status` to see which markets
 have data, then `rank` for a market, and `stock` for one company. Always pass along the
 `reliability` verdict with any ranking: it says how much weight the ranking deserves. This is
 information, not financial advice, and LearnTrade never trades.
@@ -97,7 +99,8 @@ def tool_rank(market: str, horizon: str = "swing_20d", model: str = "ridge", top
                         "Set up the market first (the web page or `learntrade data pull`).")
     rows = res["rows"]
     top = max(1, min(int(top), len(rows)))
-    keep = lambda r: {k: r[k] for k in ("rank", "instrument", "expected_return", "p_up", "risk", "label")}
+    keep = lambda r: {k: r.get(k) for k in ("rank", "instrument", "expected_return", "p_up", "risk",
+                                              "label", "profile")}
     return {
         "market": res["market"], "horizon": res["horizon_label"], "model_source": res["source"],
         "stocks": res["count"],
@@ -110,7 +113,8 @@ def tool_rank(market: str, horizon: str = "swing_20d", model: str = "ridge", top
         "why_withheld": res.get("gate_note"),
         "not_ranked_funds_or_indices": res.get("not_ranked", []),
         "units": "expected_return is expected excess return over the benchmark for the horizon "
-                 "(0.02 = +2%); p_up is the chance it beats the benchmark over the horizon (not the chance its price rises); risk is the volatility estimate.",
+                 "(0.02 = +2%); p_up is the chance it beats the benchmark over the horizon (not the chance its price rises); risk is the volatility estimate. "
+                 "`profile` gives each stock's percentile (0-100) against the market on momentum, value, quality, growth, risk and size: measured facts that are always available, unlike the forecast.",
     }
 
 

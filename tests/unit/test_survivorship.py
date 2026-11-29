@@ -93,7 +93,7 @@ def test_trainer_dataset_respects_membership(tmp_path, monkeypatch):
         everyone = [f"SYM{i:02d}" for i in range(50)]
         history = [(datetime.now(tz=UTC) - timedelta(days=900), everyone[1:]),
                    (join, everyone)]
-        monkeypatch.setattr(store, "get_universe_history", lambda m, a: history)
+        monkeypatch.setattr(store, "get_model_history", lambda m, a: history)
         t = QuantTrainer(store, "swing_20d")
         merged, _cols, _bm, _n = t._build_dataset(
             "XNYS", datetime.now(tz=UTC) - timedelta(days=700), datetime.now(tz=UTC))

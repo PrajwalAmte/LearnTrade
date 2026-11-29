@@ -393,6 +393,8 @@ def _generate_current_forecasts(
     p_positive=0.5 and made-up quantiles, regardless of whether a model had
     ever been trained).
     """
+    import polars as pl
+
     from learntrade.core.types import Forecast, ForecastQuantiles, InstrumentId
     from learntrade.features.price_volume import default_feature_set
 
@@ -402,7 +404,15 @@ def _generate_current_forecasts(
         return [], "no_universe"
 
     feature_set = default_feature_set(store, market)
-    features = feature_set.compute(instruments, now, store)
+    # Features are normalised across stocks. Compute them over the whole MODEL universe (plus
+    # the user's list) so a stock is measured against the market the model learned from, then
+    # keep only the user's list. With no model universe this is just the list, as before.
+    listed = {str(i) for i in instruments}
+    wide = list(dict.fromkeys([*instruments, *store.get_model_current(market, now)]))
+    features = feature_set.compute(wide, now, store)
+    if features.is_empty():
+        return [], "no_features"
+    features = features.filter(pl.col("instrument_id").is_in(sorted(listed)))
     if features.is_empty():
         return [], "no_features"
 
@@ -499,8 +509,8 @@ def _forecast_outside_universe(
     fs = default_feature_set(store, market)
     # Features are normalised across stocks, so score the new stock alongside the universe
     # (its row is then read off) instead of in isolation.
-    members = store.get_universe(market, now)
-    feats = fs.compute(list(members) + [iid], now, store)
+    members = list(dict.fromkeys([*store.get_universe(market, now), *store.get_model_current(market, now)]))
+    feats = fs.compute(members + [iid], now, store)
     feats = feats.filter(pl.col("instrument_id") == str(iid)) if not feats.is_empty() else feats
     if feats.is_empty():
         return None, {}, f"Could not compute indicators for {iid} (too little history)."
@@ -1508,6 +1518,9 @@ def universe_fetch_index(
     index: str = typer.Argument(help="Index name. Built in: SP500 (with join dates), NIFTY500, "
                                      "NIFTY100, NIFTYMIDCAP150, NIFTYSMALLCAP250 (today's members)"),
     since: str = typer.Option("2015-01-01", help="Start of your data window YYYY-MM-DD"),
+    role: str = typer.Option(
+        "list", help="list = this index IS your stock list (ranked); model = the market's model "
+                     "learns from it while your own list stays separate"),
 ) -> None:
     """Download an index's members with their join dates (removes 'joined after winning' bias)."""
     from learntrade.core.config import get_config
@@ -1531,9 +1544,14 @@ def universe_fetch_index(
         # No join dates published: one snapshot of today's members, stamped now so a later
         # re-download (indexes are rebalanced twice a year) replaces it.
         snaps = [(datetime.now(tz=timezone.utc), sorted({sym for sym, _d in rows}))]
+    if role not in ("list", "model"):
+        console.print("[red]--role must be list or model.[/]")
+        raise typer.Exit(1)
     obs = [Observation(instrument_id=None, source_id=f"index:{index.upper()}", kind="universe",
                        event_time=d, available_at=d,
-                       payload={"mic": mic, "members": members}, pit_level="partial")
+                       payload={"mic": mic, "members": members,
+                                **({"role": "model"} if role == "model" else {})},
+                       pit_level="partial")
            for d, members in snaps]
     with PITStore(cfg.workspace.data_dir) as store:
         n = store.ingest(obs)

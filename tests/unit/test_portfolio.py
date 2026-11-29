@@ -225,3 +225,52 @@ def test_web_import_starts_a_job_and_saves_the_file(tmp_path, monkeypatch):
     assert bad.status_code == 400
     assert c.get("/api/app/portfolio").json() == {"ready": False}
     monkeypatch.setattr(cfgmod, "_config", None)
+
+
+MOTILAL_AMFI = """Scheme Code;ISIN Div Payout/ ISIN Growth;ISIN Div Reinvestment;Scheme Name;Plan;Option;Net Asset Value;Date
+
+Open Ended Schemes(Equity Scheme - Mid Cap Fund)
+
+Motilal Oswal Mutual Fund
+
+127042;INF247L01445;-;Motilal Oswal Midcap Fund;Direct Plan;Growth;111.4372;27-Nov-2026
+127041;-;-;Motilal Oswal Midcap Fund;Regular Plan;Growth;99.0;27-Nov-2026
+127043;-;INF247L01452;Motilal Oswal Midcap Fund;Direct Plan;IDCW;50.0;27-Nov-2026
+
+Open Ended Schemes(Equity Scheme - Large & Mid Cap Fund)
+
+150001;INF247L01AB1;-;Motilal Oswal Large and Midcap Fund;Direct Plan;Growth;40.1;27-Nov-2026
+
+Open Ended Schemes(Equity Scheme - Small Cap Fund)
+
+118778;INF204K01K15;-;Nippon India Small Cap Fund;Direct Plan;Growth;180.0;27-Nov-2026
+118779;INF204K01K23;-;Nippon India Small Cap Fund;Regular Plan;Growth;160.0;27-Nov-2026
+"""
+
+
+def _resolver(tmp_path):
+    cache = tmp_path / "c"
+    cache.mkdir()
+    (cache / "amfi_navall.txt").write_text(MOTILAL_AMFI)
+    return Resolver(cache, offline=True)
+
+
+def test_midcap_fund_is_not_matched_to_large_and_midcap(tmp_path):
+    r = _resolver(tmp_path)
+    f = r.find_fund(None, "Motilal Oswal Midcap Fund Direct Growth")
+    assert f["code"] == "127042"                              # the real mid cap fund, NAV ~111
+    big = r.find_fund(None, "Motilal Oswal Large and Midcap Fund Direct Growth")
+    assert big["code"] == "150001"
+    assert r.find_fund(None, "Motilal Oswal Large & Mid Cap Fund - Direct Plan")["code"] == "150001"
+
+
+def test_plan_and_option_are_respected_and_ambiguity_is_not_guessed(tmp_path):
+    r = _resolver(tmp_path)
+    assert r.find_fund(None, "Nippon India Small Cap Fund Direct Growth")["code"] == "118778"
+    assert r.find_fund(None, "Nippon India Small Cap Fund Regular Growth")["code"] == "118779"
+    assert r.find_fund(None, "Motilal Oswal Midcap Fund Regular")["code"] == "127041"
+    # Direct or Regular not stated and both fit equally: do not guess one.
+    assert r.find_fund(None, "Nippon India Small Cap Fund") is None
+    # A different kind of fund must never match on shared words.
+    assert r.find_fund(None, "Motilal Oswal Small Cap Fund Direct Growth") is None
+    assert r.find_fund("INF247L01445", "anything")["code"] == "127042"          # ISIN wins

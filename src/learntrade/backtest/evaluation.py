@@ -106,7 +106,7 @@ def run_evaluation(
             out.n_instruments = n_inst
             out.start = str(hold["event_time"].min())[:10]
             out.end = str(hold["event_time"].max())[:10]
-            instruments = store.get_universe_union(market, now)
+            instruments = store.get_model_union(market, now)
             bars = store.query_bars(
                 instruments, as_of=now, since=hold["event_time"].min() - timedelta(days=45))
 

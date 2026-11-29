@@ -62,7 +62,7 @@ To stop LearnTrade, close the black starter window.
 
 **Use real stocks.**
 1. Choose your country's stock market.
-2. Type the stock symbols you care about, at least 8, separated by commas. Use the short code, like `RELIANCE, TCS, INFY, HDFCBANK` for India or `AAPL, MSFT, GOOGL, AMZN` for the USA.
+2. Type the stock symbols you care about, separated by commas (one is enough in India and the USA; other markets need at least 8). Use the short code, like `RELIANCE, TCS, INFY, HDFCBANK` for India or `AAPL, MSFT, GOOGL, AMZN` for the USA.
 3. Click **Download data and set up** and wait. The first time takes a few minutes (it downloads three years of prices and trains itself).
 
 In India you can skip typing: click **Use the Nifty 500**. It covers large, mid and small companies, so the model learns from companies like the ones most people actually hold, not only the biggest 30 or 50. It takes 10 to 15 minutes the first time.
@@ -97,6 +97,12 @@ Click **My portfolio** (top right), or **Analyse my portfolio** on the first scr
 - **Not yet:** LearnTrade cannot see inside mutual funds, so the sector and size breakdown covers stocks you hold directly. Click **Update prices** to refresh.
 
 From a terminal: `uv run learntrade portfolio import holdings.csv funds.xlsx`, then `uv run learntrade portfolio show`.
+
+### How every stock gets scored: the market-wide model
+
+LearnTrade does not learn only from your list. For India it learns from the whole **Nifty 500** (large, mid and small companies), and for the USA from the **S&P 500**; your own list and your portfolio are then measured against that market. This is why a small company is not "too different from your list to score": the model has seen thousands of companies like it. Adding a stock to your list never needs retraining. The first setup downloads about 500 stocks (around 10 minutes, once); updates after that are faster. Other markets without a built-in index learn from your own list.
+
+**Where it stands against the market.** Every stock's page shows six plain measurements, as percentiles against that market (90 means higher than 90% of the stocks): price trend over the last year, value (how cheap for its earnings and assets), quality (profit, cash flow, low debt), growth (sales and profit), risk (swings and falls) and size. These are measured today, not predicted, so they are always shown, for funds and ETFs too (trend and risk only). When no forecast is shown, the ranking table shows trend, value, quality and risk instead.
 
 ### Check any single stock
 

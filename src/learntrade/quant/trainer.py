@@ -125,11 +125,14 @@ class QuantTrainer:
         # Universe: check at until first; fall back to now() (supports historical training)
         from learntrade.core.clock import now as _now
         from learntrade.data.universe import membership_filter
-        history = self._store.get_universe_history(market, until)
+        # The model learns from the market's MODEL universe (e.g. the Nifty 500) when there is
+        # one, else from the user's list. Either way it is cross-sectionally normalised against
+        # that whole group, which is what lets any stock be scored against the market.
+        history = self._store.get_model_history(market, until)
         if not history:
-            history = self._store.get_universe_history(market, _now())
-        instruments = self._store.get_universe_union(market, until) or \
-            self._store.get_universe_union(market, _now())
+            history = self._store.get_model_history(market, _now())
+        instruments = self._store.get_model_union(market, until) or \
+            self._store.get_model_union(market, _now())
         if self._only is not None:
             instruments = [i for i in instruments if str(i).split(":")[-1].upper() in self._only]
             history = [(at, [m for m in mem if m.split(":")[-1].upper() in self._only])

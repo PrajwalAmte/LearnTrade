@@ -178,12 +178,16 @@ def start(req: StartRequest) -> dict[str, Any]:
     if mic not in list_packs():
         raise HTTPException(400, f"Unknown market {mic!r}.")
     symbols = _parse_symbols(req.symbols or "")
-    if len(symbols) < 8:
+    from learntrade.data.index_history import MODEL_INDEX, SUPPORTED
+    model_key = MODEL_INDEX.get(mic)       # a broad index the market's model learns from
+    if model_key is None and len(symbols) < 8:
         raise HTTPException(
-            400, "Please enter at least 8 stocks — the tool compares stocks against each "
-                 "other, so it needs a handful to work with.")
-    if len(symbols) > 100:
-        raise HTTPException(400, "Please start with 100 stocks or fewer.")
+            400, "Please enter at least 8 stocks — for this market the model learns from your "
+                 "list, so it needs a handful to compare.")
+    if not symbols:
+        raise HTTPException(400, "Please enter at least one stock.")
+    if len(symbols) > 300:
+        raise HTTPException(400, "Please start with 300 stocks or fewer.")
 
     data_dir = _cfg().workspace.data_dir
     data_dir.mkdir(parents=True, exist_ok=True)
@@ -192,7 +196,10 @@ def start(req: StartRequest) -> dict[str, Any]:
 
     steps = [
         jobs.Step("Saving your stock list", ["universe", "import", str(csv_path), "--mic", mic]),
-        jobs.Step("Downloading 3 years of prices", [
+        *([jobs.Step(f"Loading the {SUPPORTED[model_key][1]}, so the model learns from companies "
+                     "of every size", ["universe", "fetch-index", model_key, "--role", "model",
+                                       "--since", since])] if model_key else []),
+        jobs.Step("Downloading 3 years of prices" + (" (about 10 minutes the first time)" if model_key else ""), [
             "data", "pull", "--market", mic, "--since", since, "--capabilities", "bars_daily"]),
         jobs.Step("Loading company financials (earnings, valuation)", [
             "data", "pull", "--market", mic, "--capabilities", "fundamentals,corporate_actions"], optional=True),
@@ -291,6 +298,18 @@ def _asset_meta(ids: list[str]) -> dict[str, dict]:
         store.close()
 
 
+def _profiles(ids: list[str], market: str, company: dict[str, bool] | None = None) -> dict[str, dict]:
+    """Factor profiles (percentiles against the market). Never fails the page."""
+    from learntrade.quant.profile import profiles
+    store = _open_store()
+    try:
+        return profiles(store, ids, market, _cfg().workspace.data_dir, company=company)
+    except Exception:
+        return {}
+    finally:
+        store.close()
+
+
 def _company(meta: dict[str, dict], iid: str) -> bool:
     from learntrade.quant.trust import is_company
     m = meta.get(iid) or {}
@@ -323,6 +342,7 @@ def rank(market: str, horizon: str = "swing_20d", model: str = "ridge") -> dict[
     n = len(ordered)
     rows = []
     gated = False
+    profs = _profiles([str(f.instrument_id) for f in ordered], market)
     for i, f in enumerate(ordered):
         pct = 1 - i / max(n - 1, 1)
         g = gate_forecast(float(f.expected_return), float(f.p_positive),
@@ -337,6 +357,8 @@ def rank(market: str, horizon: str = "swing_20d", model: str = "ridge") -> dict[
             # A strength label is a forecast too, so it is only given with evidence.
             "label": None if gated else _label(pct),
             "rank": i + 1,
+            "profile": {k: v["percentile"] for k, v in
+                        (profs.get(str(f.instrument_id)) or {}).get("factors", {}).items()},
         })
     return {
         "ready": True, "market": market, "horizon": horizon,
@@ -403,7 +425,7 @@ def stock(instrument_id: str, horizon: str = "swing_20d", model: str = "ridge") 
     if outside is not None and company:
         store = _open_store()
         try:
-            members = [str(m) for m in store.get_universe(iid.mic, now)]
+            members = [str(m) for m in store.get_model_current(iid.mic, now)]
             fam = familiarity(store, str(iid), members, now)
         finally:
             store.close()
@@ -444,6 +466,7 @@ def stock(instrument_id: str, horizon: str = "swing_20d", model: str = "ridge") 
             [float(r["close"]) for r in bars_1y.iter_rows(named=True) if r["close"] is not None]),
         "closes": closes, "news": events,
         "fundamentals": fundamentals if company else {}, "outside": outside,
+        "profile": (_profiles([str(iid)], iid.mic, {str(iid): company}) or {}).get(str(iid)),
         "reliability": reliability,
     }
 
