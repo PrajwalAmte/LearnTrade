@@ -118,3 +118,29 @@ def test_store_public_summaries(tmp_path):
         rows = store.bar_summary_by_market()
         assert rows[0]["mic"] == "XNYS" and rows[0]["demo"]
         assert store.last_bar_time("XNYS") is not None and store.last_bar_time("XNSE") is None
+
+
+def test_demo_workspace_has_something_for_every_feature(tmp_path):
+    """The demo is rich: names, financials, broker headlines, analyst numbers, a sample portfolio."""
+    import json
+    from datetime import datetime, timezone
+    from learntrade.data.analyst import broker_calls
+    from learntrade.data.corpus.store import CorpusStore
+    from learntrade.portfolio.book import load_holdings
+    from learntrade.setup.demo import demo_company_names, generate_demo_data, generate_demo_extras
+
+    with PITStore(tmp_path) as store:
+        generate_demo_data(store, mic="XNYS", n_days=300, seed=2)
+        generate_demo_extras(store, tmp_path)
+        now = datetime.now(tz=timezone.utc)
+        meta = store.instrument_meta(["XNYS:SYM12"])
+        assert meta["XNYS:SYM12"]["name"] == demo_company_names()["SYM12"][0]
+        assert store.count_fundamental_stocks("XNYS") == 50
+    holdings, info = load_holdings(tmp_path)
+    assert len(holdings) == 10 and info["source"].startswith("sample portfolio")
+    cache = json.loads((tmp_path / "analyst_cache.json").read_text())
+    assert cache["SYM12"]["data"]["analysts"] > 0
+    corpus = CorpusStore(tmp_path / "corpus.duckdb")
+    calls = broker_calls(corpus, "XNYS:SYM12", now, name=demo_company_names()["SYM12"][0])
+    corpus.close()
+    assert calls and calls[0]["broker"] in ("Halden Securities", "Corvale Capital", "Northgate Research", "Ember Street Partners")

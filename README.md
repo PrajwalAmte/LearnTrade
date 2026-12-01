@@ -71,15 +71,18 @@ In the USA you can skip typing: click **Use the whole S&P 500**. It loads all ~5
 
 ### The main screen
 
-A ranked list of your stocks. Click any stock to see its details, key financials (P/E, return on equity, growth) and recent news.
+The **Stocks** page opens straight on your ranked list. Along the top: choose the market, pick how far ahead to look (1 week, 1 month or 3 months), and use the search box to filter your list, or type any symbol and press Enter to check a stock that is not in it. Click any column heading to sort. A strip above the list says in one line how well the model has worked in testing; **Details** shows why and the numbers behind it.
 
-| Word on screen | What it means |
+| Column | What it means |
 |---|---|
-| **Outlook** | How much better or worse than the overall market this stock is expected to do over the chosen period. `+2%` means "expected to beat the market by about 2%". |
-| **Chance it beats the market** | The estimated probability that the stock does better than the overall market (the benchmark index) over the period. 53% is only slightly better than a coin flip, and that is typical. In a falling market a stock can beat the market and still lose money. |
-| **Bumpiness** | How much the stock tends to jump around. Higher means a rougher ride. |
-| **Typical range** | Where most outcomes are expected to land. It is usually wide. That is the honest picture. |
-| **Looking ahead** | Choose about 1 week, 1 month or 3 months. |
+| **Outlook** | How much better or worse than the overall market this stock is expected to do over the chosen period. `+2%` means "expected to beat the market by about 2%". Shown only when testing found an edge. |
+| **Beats market** | The estimated chance the stock does better than the market index over the period. 53% is only slightly better than a coin flip, and that is typical. In a falling market a stock can beat the market and still lose money. Shown only when testing found an edge. |
+| **Swings** | How much the stock typically moves in a year. Higher means a rougher ride. |
+| **Trend, Value, Quality, Risk** | Where the stock stands against the whole market, as a bar and a number from 0 to 100 (90 means higher than 90% of stocks). Always shown, because they are measured today, not predicted. Hover the **?** next to a heading for what it measures. |
+
+Click a stock to open its page, which has three tabs: **Overview** (the price chart with the buy and sell zones drawn on it, and a card for each time frame; tap a card to show that time frame's zones on the chart), **Fundamentals** (the market profile and company financials) and **Opinions & news** (analyst consensus, broker calls and headlines). The browser's Back button works as you would expect, and every page has its own address, so you can bookmark a stock.
+
+On a phone the list becomes compact cards. The sun icon at the top right switches between light and dark.
 
 ### My portfolio
 
@@ -103,6 +106,18 @@ From a terminal: `uv run learntrade portfolio import holdings.csv funds.xlsx`, t
 LearnTrade does not learn only from your list. For India it learns from the whole **Nifty 500** (large, mid and small companies), and for the USA from the **S&P 500**; your own list and your portfolio are then measured against that market. This is why a small company is not "too different from your list to score": the model has seen thousands of companies like it. Adding a stock to your list never needs retraining. The first setup downloads about 500 stocks (around 10 minutes, once); updates after that are faster. Other markets without a built-in index learn from your own list.
 
 **Where it stands against the market.** Every stock's page shows six plain measurements, as percentiles against that market (90 means higher than 90% of the stocks): price trend over the last year, value (how cheap for its earnings and assets), quality (profit, cash flow, low debt), growth (sales and profit), risk (swings and falls) and size. These are measured today, not predicted, so they are always shown, for funds and ETFs too (trend and risk only). When no forecast is shown, the ranking table shows trend, value, quality and risk instead.
+
+### Buy and sell zones, and what to hold, add, trim or sell
+
+Every stock page has a **Buy and sell zones** card for three time frames: short term (about 2 weeks), swing (about 6 weeks) and long term (about 6 months). Each shows a buy zone, a sell zone and a stop level as price ranges, plus a call: **Buy, Add, Hold, Wait, Trim, Sell, Review or Avoid**, with the reasons one tap away ("Why").
+
+- **Where the zones come from.** They are worked out from past prices only, and every definition is stated on the page. Short term: the last 10 days' low and high. Swing: a pullback to the 50-day average in an uptrend, up to the 60-day high. Long term: the cheapest and dearest parts of the stock's own 3-year price range. Distances scale with how much the stock normally moves in a day, so a calm stock gets a narrow zone and a wild one a wide zone.
+- **Your own position counts.** If you imported your portfolio, a call for a stock you own takes into account how much of the portfolio it is, and how far you are from your cost. A holding that is already 30% of your portfolio is never told to "Add".
+- **Every call shows how its rule did in the past.** LearnTrade tests each rule on years of prices ("when a stock was in its swing buy zone, how often did it beat the market over the next 30 trading days, compared with an ordinary day?") and prints the answer beside the call: *Held up in past testing*, *Slight edge, not conclusive*, or *Not backed by past testing*. Read the call together with that line. A zone is a level to watch, not a forecast. The test result for your market is refreshed by **Update data**, or run `uv run learntrade zones test --market XNSE`.
+- **My portfolio** shows a call for each holding, grouped as Add, Hold, Trim, Sell or Review, and a **Stocks worth a look** list: stocks from the whole Nifty 500 (or S&P 500) that are in a buy zone right now with average or better quality. They are places to start looking, with the rule's past record beside each.
+- **What others say.** The stock page also shows analyst opinion from outside sources, with names and dates: how many analysts rate it buy, hold or sell and their average target (from the public Yahoo Finance analysis page; it is a website, so it can be unavailable), and brokerage calls found in news headlines ("Motilal Oswal: Buy, target Rs 4,700", with a link to the article). Targets are opinions and tend to be optimistic; LearnTrade has not checked them and they never change its own calls.
+
+These are signals for your own use, shown with their evidence. They are not personal advice, LearnTrade never places orders, and in some countries (India's SEBI rules, for example) publishing buy and sell recommendations to other people needs a licence, so do not pass them on as recommendations.
 
 ### Check any single stock
 
@@ -329,6 +344,12 @@ uv run pytest                    # run the test suite
 ```
 
 Note that parts of the technical document describe the long-term plan; the browser screens described above are what is available today.
+
+## Demo video
+
+<video src="docs/media/learntrade-demo.mp4" controls muted width="100%"></video>
+
+[Watch the demo video](docs/media/learntrade-demo.mp4) (3 min 16 s). One continuous recording on real listed stocks and live data: install, choose a market, type stock symbols, the real setup (long waits sped up), the ranked list, a stock's buy and sell zones, then a holdings file upload and the portfolio view. Only the portfolio file is made up.
 
 ## License
 

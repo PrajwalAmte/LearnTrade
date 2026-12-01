@@ -149,6 +149,35 @@ class Resolver:
         self._search_cache_path.write_text(json.dumps(self._search_cache))
         return quotes
 
+    def _probe(self, ticker: str) -> dict[str, Any] | None:
+        """Ask the price source directly whether ``ticker`` (e.g. LT.NS) exists. Used when the
+        search misses a short symbol such as LT, which is far too common a string to search for."""
+        key = f"PROBE:{ticker.upper()}"
+        if key in self._search_cache:
+            return (self._search_cache[key] or [None])[0]
+        if self._offline:
+            return None
+        wait = 0.3 - (time.time() - self._last)
+        if wait > 0:
+            time.sleep(wait)
+        self._last = time.time()
+        quote = None
+        try:
+            r = httpx.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}",
+                          params={"range": "5d", "interval": "1d"}, headers=_UA, timeout=20)
+            if r.status_code == 200:
+                meta = ((r.json().get("chart") or {}).get("result") or [{}])[0].get("meta") or {}
+                if meta.get("symbol", "").upper() == ticker.upper() and meta.get("regularMarketPrice"):
+                    quote = {"symbol": meta["symbol"], "exchange": "NSI" if ticker.endswith(".NS") else "BSE",
+                             "quoteType": "ETF" if meta.get("instrumentType") == "ETF" else "EQUITY",
+                             "sector": None, "longname": meta.get("longName"), "shortname": meta.get("shortName")}
+        except Exception as exc:
+            logger.warning("Symbol check failed for %s: %s", ticker, exc)
+            return None
+        self._search_cache[key] = [quote] if quote else []
+        self._search_cache_path.write_text(json.dumps(self._search_cache))
+        return quote
+
     def find_listed(self, q: str, exact_symbol: str | None = None) -> dict[str, Any] | None:
         """Best NSE (else BSE) listing for an ISIN, symbol or company name."""
         quotes = [x for x in self._search(q) if x.get("exchange") in ("NSI", "BSE")
@@ -156,6 +185,11 @@ class Resolver:
         if exact_symbol:
             want = {f"{exact_symbol}.NS", f"{exact_symbol}.BO"}
             quotes = [x for x in quotes if x.get("symbol") in want] or []
+            if not quotes:                 # the search missed it: check the exchange symbol directly
+                for suffix in (".NS", ".BO"):
+                    hit = self._probe(f"{exact_symbol}{suffix}")
+                    if hit:
+                        return hit
         quotes.sort(key=lambda x: 0 if x.get("exchange") == "NSI" else 1)
         return quotes[0] if quotes else None
 

@@ -145,11 +145,16 @@ def start(req: StartRequest) -> dict[str, Any]:
     if jobs.is_busy():
         raise HTTPException(409, "Another task is already running. Please wait.")
     since = (datetime.now(tz=timezone.utc) - timedelta(days=3 * 365)).strftime("%Y-%m-%d")
+    # Prices go back 5 years so the buy/sell zone rules can be tested on more history than the
+    # model trains on.
+    pull_since = (datetime.now(tz=timezone.utc) - timedelta(days=5 * 365)).strftime("%Y-%m-%d")
 
     if req.mode == "demo":
         steps = [
             jobs.Step("Creating practice data (fake stocks)", ["demo"]),
             *_train_steps("XNYS", "2015-01-01", prefix="Teaching the model on that data"),
+            jobs.Step("Testing the buy and sell zone rules on that data", ["zones", "test", "--market", "XNYS"],
+                      optional=True),
         ]
         return jobs.start("Setting up the demo", steps).public()
 
@@ -164,12 +169,14 @@ def start(req: StartRequest) -> dict[str, Any]:
         mic = SUPPORTED[key][0]
         steps = [
             jobs.Step(f"Loading the {SUPPORTED[key][1]} members and when each joined",
-                      ["universe", "fetch-index", key, "--since", since]),
+                      ["universe", "fetch-index", key, "--since", pull_since]),
             jobs.Step("Downloading 3 years of prices (a few minutes for ~500 stocks)", [
-                "data", "pull", "--market", mic, "--since", since, "--capabilities", "bars_daily"]),
+                "data", "pull", "--market", mic, "--since", pull_since, "--capabilities", "bars_daily"]),
             jobs.Step("Loading company financials (earnings, valuation)", [
                 "data", "pull", "--market", mic, "--capabilities", "fundamentals,corporate_actions"], optional=True),
             *_train_steps(mic, since),
+            jobs.Step("Testing the buy and sell zone rules on past prices", ["zones", "test", "--market", mic],
+                      optional=True),
         ]
         return jobs.start(f"Setting up the {SUPPORTED[key][1]}", steps).public()
 
@@ -198,12 +205,14 @@ def start(req: StartRequest) -> dict[str, Any]:
         jobs.Step("Saving your stock list", ["universe", "import", str(csv_path), "--mic", mic]),
         *([jobs.Step(f"Loading the {SUPPORTED[model_key][1]}, so the model learns from companies "
                      "of every size", ["universe", "fetch-index", model_key, "--role", "model",
-                                       "--since", since])] if model_key else []),
+                                       "--since", pull_since])] if model_key else []),
         jobs.Step("Downloading 3 years of prices" + (" (about 10 minutes the first time)" if model_key else ""), [
-            "data", "pull", "--market", mic, "--since", since, "--capabilities", "bars_daily"]),
+            "data", "pull", "--market", mic, "--since", pull_since, "--capabilities", "bars_daily"]),
         jobs.Step("Loading company financials (earnings, valuation)", [
             "data", "pull", "--market", mic, "--capabilities", "fundamentals,corporate_actions"], optional=True),
         *_train_steps(mic, since),
+        jobs.Step("Testing the buy and sell zone rules on past prices", ["zones", "test", "--market", mic],
+                  optional=True),
         jobs.Step("Fetching recent news headlines", ["news", "pull", "--market", mic],
                   optional=True),
     ]
@@ -229,6 +238,8 @@ def refresh() -> dict[str, Any]:
             jobs.Step(f"Updating {mic} company financials", [
                 "data", "pull", "--market", mic, "--capabilities", "fundamentals,corporate_actions"], optional=True),
             *_train_steps(mic, train_since, prefix=f"Re-teaching the {mic} model"),
+            jobs.Step(f"Re-testing the {mic} buy and sell zone rules", ["zones", "test", "--market", mic],
+                      optional=True),
         ]
     return jobs.start("Updating your data", steps).public()
 
@@ -310,6 +321,76 @@ def _profiles(ids: list[str], market: str, company: dict[str, bool] | None = Non
         store.close()
 
 
+def _trade_view(iid: Any, company: bool, profile: dict | None, position: dict | None = None,
+                fetch_analysts: bool = True) -> dict[str, Any]:
+    """Zones, buy/hold/sell calls and what outside sources say for one instrument. Never raises."""
+    from learntrade.data.analyst import broker_calls, fetch_consensus, summarise_calls
+    from learntrade.quant import zone_backtest
+    from learntrade.quant.signals import build_signals
+    from learntrade.quant.zones import zones_now
+
+    cfg = _cfg()
+    now = datetime.now(tz=timezone.utc)
+    out: dict[str, Any] = {"zones": None, "signals": None, "analysts": None, "zone_stats": None}
+    try:
+        store = _open_store()
+        try:
+            bars = store.query_bars([iid], as_of=now, since=now - timedelta(days=1150))
+        finally:
+            store.close()
+        zones = zones_now(bars)
+        stats = zone_backtest.load(cfg.workspace.data_dir, iid.mic)
+        out["zones"] = zones
+        if stats:
+            out["zone_stats"] = {k: stats.get(k) for k in ("computed_at", "data_from", "data_through", "stocks")}
+        price = zones["price"] if zones else None
+
+        consensus, calls = None, []
+        if company:
+            from learntrade.cli.main import _corpus_path
+            from learntrade.data.corpus.store import CorpusStore
+            from learntrade.data.providers.yahoo import YahooProvider
+            cp = _corpus_path(cfg)
+            if cp.exists():
+                corpus = CorpusStore(cp)
+                try:
+                    calls = broker_calls(corpus, str(iid), now,
+                                         name=(_asset_meta([str(iid)]).get(str(iid)) or {}).get("name"))
+                finally:
+                    corpus.close()
+            ticker = YahooProvider()._to_yahoo_ticker(iid)
+            consensus = fetch_consensus(ticker, cfg.workspace.data_dir / "analyst_cache.json",
+                                        cache_only=not fetch_analysts)
+            out["analysts"] = {
+                "consensus": consensus, "calls": calls, "call_summary": summarise_calls(calls, price),
+                "note": "Opinions from outside sources, shown for context only. Analyst targets tend to be "
+                        "optimistic, and LearnTrade has not checked them.",
+            }
+        out["signals"] = build_signals(zones, profile, stats, position, consensus)
+    except Exception as exc:       # the page must still load without the extras
+        out["error"] = str(exc)
+    return out
+
+
+def _position_for(iid: str) -> dict[str, Any] | None:
+    """Weight and profit/loss of this instrument in the saved portfolio, if it is held."""
+    try:
+        from learntrade.portfolio.analysis import analyse
+        from learntrade.portfolio.book import load_holdings
+        holdings, _ = load_holdings(_cfg().workspace.data_dir)
+        if not any(h.id == iid for h in holdings):
+            return None
+        store = _open_store()
+        try:
+            a = analyse(store, holdings)
+        finally:
+            store.close()
+        row = next((r for r in a["holdings"] if r["id"] == iid), None)
+        return {"weight": row["weight"], "pnl_pct": row["pnl_pct"]} if row else None
+    except Exception:
+        return None
+
+
 def _company(meta: dict[str, dict], iid: str) -> bool:
     from learntrade.quant.trust import is_company
     m = meta.get(iid) or {}
@@ -351,6 +432,7 @@ def rank(market: str, horizon: str = "swing_20d", model: str = "ridge") -> dict[
         rows.append({
             "instrument": str(f.instrument_id),
             "symbol": f.instrument_id.symbol,
+            "name": (meta.get(str(f.instrument_id)) or {}).get("name"),
             "expected_return": g["expected_return"],
             "p_up": g["p_up"],
             "risk": float(f.volatility),
@@ -451,6 +533,7 @@ def stock(instrument_id: str, horizon: str = "swing_20d", model: str = "ridge") 
             store.close()
     except Exception:
         fundamentals = {}
+    prof = (_profiles([str(iid)], iid.mic, {str(iid): company}) or {}).get(str(iid))
     return {
         "instrument": str(iid), "symbol": iid.symbol, "horizon": horizon,
         "horizon_label": HORIZON_LABELS.get(horizon, horizon),
@@ -466,7 +549,8 @@ def stock(instrument_id: str, horizon: str = "swing_20d", model: str = "ridge") 
             [float(r["close"]) for r in bars_1y.iter_rows(named=True) if r["close"] is not None]),
         "closes": closes, "news": events,
         "fundamentals": fundamentals if company else {}, "outside": outside,
-        "profile": (_profiles([str(iid)], iid.mic, {str(iid): company}) or {}).get(str(iid)),
+        "profile": prof,
+        **_trade_view(iid, company, prof, _position_for(str(iid))),
         "reliability": reliability,
     }
 
@@ -494,7 +578,79 @@ def portfolio() -> dict[str, Any]:
         out = analyse(store, holdings)
     finally:
         store.close()
+    out["trade"] = _portfolio_trade(out["holdings"])
     return {"ready": True, **meta, **out}
+
+
+def _portfolio_trade(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Hold / add / trim / sell calls for each holding, plus buy ideas from the market. Never raises."""
+    from learntrade.core.types import InstrumentId
+    from learntrade.data.analyst import fetch_consensus
+    from learntrade.data.providers.yahoo import YahooProvider
+    from learntrade.quant import zone_backtest
+    from learntrade.quant.screener import ideas
+    from learntrade.quant.signals import build_signals
+    from learntrade.quant.zones import clean_bars, zones_now
+
+    cfg = _cfg()
+    now = datetime.now(tz=timezone.utc)
+    result: dict[str, Any] = {"summary": {}, "ideas": None, "stats": {}}
+    try:
+        ids = [r["id"] for r in rows if r.get("id")]
+        store = _open_store()
+        try:
+            bars = store.query_bars([InstrumentId(i) for i in ids], as_of=now,
+                                    since=now - timedelta(days=1150)) if ids else None
+        finally:
+            store.close()
+        groups = {}
+        if bars is not None and not bars.is_empty():
+            groups = {str(k[0] if isinstance(k, tuple) else k): g for k, g in bars.group_by("instrument_id")}
+        stats: dict[str, Any] = {}
+        mics = sorted({i.split(":")[0] for i in ids if not i.startswith("AMFI:")})
+        for mic in mics:
+            stats[mic] = zone_backtest.load(cfg.workspace.data_dir, mic)
+        result["stats"] = {m: ({k: s.get(k) for k in ("computed_at", "data_from", "data_through")} if s else None)
+                           for m, s in stats.items()}
+        profs: dict[str, dict] = {}
+        for mic in mics:
+            stock_ids = [r["id"] for r in rows if (r.get("id") or "").startswith(mic + ":") and r["kind"] == "stock"]
+            profs.update(_profiles(stock_ids, mic))
+        yp = YahooProvider()
+        for r in rows:
+            r["signals"] = None
+            iid = r.get("id")
+            if not iid or iid not in groups:
+                continue
+            z = zones_now(clean_bars(groups[iid]))
+            cons = None
+            if r["kind"] == "stock" and iid.split(":")[0] != "AMFI":
+                cons = fetch_consensus(yp._to_yahoo_ticker(InstrumentId(iid)),
+                                       cfg.workspace.data_dir / "analyst_cache.json", cache_only=True)
+            sig = build_signals(z, profs.get(iid), stats.get(iid.split(":")[0]),
+                                {"weight": r.get("weight"), "pnl_pct": r.get("pnl_pct")}, cons)
+            if sig:
+                r["signals"] = {"overall": sig["overall"], "price": sig["price"], "trend": sig["trend"],
+                                "horizons": {h: {"action": c["action"], "levels": c["levels"],
+                                                 "confidence": c["confidence"]["level"],
+                                                 "reasons": c["reasons"]} for h, c in sig["horizons"].items()}}
+        summary: dict[str, list[str]] = {}
+        for r in rows:
+            if r.get("signals"):
+                summary.setdefault(r["signals"]["overall"]["action"], []).append(r["name"])
+        result["summary"] = summary
+        held_ids = set(ids)
+        stock_mics = [m for m in mics]
+        if stock_mics:
+            store = _open_store()
+            try:
+                result["ideas"] = ideas(store, stock_mics[0], cfg.workspace.data_dir,
+                                        stats.get(stock_mics[0]), held_ids, now)
+            finally:
+                store.close()
+    except Exception as exc:
+        result["error"] = str(exc)
+    return result
 
 
 @router.post("/portfolio/import")
@@ -519,7 +675,9 @@ async def portfolio_import(files: list[UploadFile] = File(...)) -> dict[str, Any
         paths.append(str(p))
     if not paths:
         raise HTTPException(400, "No file received.")
-    steps = [jobs.Step("Reading your holdings and finding each one", ["portfolio", "import", *paths])]
+    steps = [jobs.Step("Reading your holdings and finding each one", ["portfolio", "import", *paths]),
+             jobs.Step("Fetching headlines and broker calls for your holdings",
+                       ["news", "pull", "--portfolio", "--days", "30"], optional=True)]
     return jobs.start("Importing your portfolio", steps).public()
 
 
@@ -527,8 +685,10 @@ async def portfolio_import(files: list[UploadFile] = File(...)) -> dict[str, Any
 def portfolio_refresh() -> dict[str, Any]:
     if jobs.is_busy():
         raise HTTPException(409, "Another task is already running. Please wait.")
-    return jobs.start("Updating portfolio prices",
-                      [jobs.Step("Getting the latest prices and NAVs", ["portfolio", "refresh"])]).public()
+    return jobs.start("Updating portfolio prices", [
+        jobs.Step("Getting the latest prices and NAVs", ["portfolio", "refresh"]),
+        jobs.Step("Fetching headlines and broker calls for your holdings",
+                  ["news", "pull", "--portfolio", "--days", "30"], optional=True)]).public()
 
 
 def _file_name(filename: str) -> str:

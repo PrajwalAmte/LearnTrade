@@ -104,3 +104,9 @@ def test_much_smaller_or_wilder_stock_is_unfamiliar(tmp_path):
     assert not tiny["familiar"] and len(tiny["reasons"]) == 2
     assert "smaller" in tiny["reasons"][0] and "moves much more" in tiny["reasons"][1]
     assert peer["familiar"] and peer["reasons"] == []
+
+
+def test_no_forecast_claims_certainty():
+    for p in (1.0, 0.0):
+        g = gate_forecast(0.05, p, -0.05, 0.15, "modest")
+        assert 0.01 <= g["p_up"] <= 0.99

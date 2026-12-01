@@ -52,7 +52,9 @@ def gate_forecast(expected_return: float, p_up: float, low: float, high: float,
         return {"gated": True, "expected_return": None, "p_up": None,
                 "low": low - expected_return, "high": high - expected_return}
     er = expected_return * w
-    return {"gated": False, "expected_return": er, "p_up": 0.5 + (p_up - 0.5) * w,
+    # No forecast claims certainty: a calibrated 100% (or 0%) is an artefact of a small sample.
+    p = min(max(0.5 + (p_up - 0.5) * w, 0.01), 0.99)
+    return {"gated": False, "expected_return": er, "p_up": p,
             "low": low - expected_return + er, "high": high - expected_return + er}
 
 

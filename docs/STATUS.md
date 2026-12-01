@@ -45,7 +45,11 @@ Last reviewed against the code on 2026-11-20 (updated after fundamentals).
 | Market-wide model | The model learns from a broad index of the market (Nifty 500, S&P 500) separate from your own list; your list, portfolio and any single stock are scored with features normalised against the whole market. Markets without a built-in index learn from the user's list | Unit tests; live run on the Nifty 500 |
 | Factor profile | Percentiles against the market for trend, value, quality, growth, risk and size, shown for every stock (and trend and risk for funds/ETFs); measured, never gated | Unit tests; live run |
 | Fund matching | Funds are matched by ISIN, else by name with category words (large/mid/small/flexi/index/gold...) and Direct/Regular required to agree; ambiguous matches are reported as not found | Unit tests (including the Midcap vs Large and Midcap case) |
-| Web page | Demo mode, real-stock setup, ranking, stock page, update data, reliability panel, single-stock lookup | Tried in a browser |
+| Buy and sell zones | Short term, swing and long term zones with stop levels from price history only (ATR-scaled); buy/hold/add/trim/sell calls that use trend, quality/value percentiles and the user's position; each call carries the tested track record of its rule | Unit tests; live run on the Nifty 500 |
+| Zone track record (`learntrade zones test`) | Every rule tested on past data against the market index and the same-day average stock, with overlap-corrected t-stat and a two-halves consistency check; saved per market and refreshed by Update data | Unit tests; live run (result below) |
+| Outside opinion | Analyst consensus (Yahoo analysis page, cached a day, may be unavailable); broker calls parsed from headlines (Google News search plus the existing feed), only headlines naming the company | Unit tests; live run |
+| Stocks worth a look | Market-wide scan for pullbacks in an uptrend and cheap-and-sound long-term names currently in a buy zone, excluding holdings, with each rule's record | Unit tests; live run |
+| Web page | Demo mode, real-stock setup, sortable ranking with search, tabbed stock page with zones drawn on the price chart, portfolio page with allocation chart, progress screen, light/dark theme, phone layout, browser Back and bookmarkable addresses | Tried in a browser (desktop and phone width); structure and script checks in tests |
 
 ## Implemented, experimental
 
@@ -129,3 +133,23 @@ list. Reports: `research/reports/20261123_173725_XNSE_sweep.md` and `..._174927_
 - Financials from the free source start around 2022, so the earliest test periods ran without
   them. A longer financial history, and repeating the untouched test on several periods instead
   of one, are what it would take to tell a real effect from a lucky stretch.
+
+## Buy/sell zone rules, measured (2026-11-30)
+
+483 Nifty 500 stocks, daily prices November 2023 to November 2026 (about 3 years; more history
+makes the test sharper). Excess return versus the NIFTY 50 over the next 10 / 30 / 120 trading
+days, compared with the average stock on the same day.
+
+| Rule | Cases | Hit rate vs ordinary day | Edge | Verdict |
+|---|---|---|---|---|
+| Short term, in the buy zone (uptrend) | 3,143 | 51% vs 48% | +0.11% | none (t 0.14) |
+| Short term, in the sell zone | 16,742 | 52% vs 52% | +0.21% | none (t 0.43) |
+| Swing, in the buy zone (uptrend) | 5,076 | 48% vs 49% | -0.35% | none (t -0.2) |
+| Swing, in the sell zone | 9,848 | 49% vs 51% | -0.33% | none (t -0.21) |
+| Long term, in the buy zone | 12,332 | 51% vs 51% | +0.48% | none (t 0.04) |
+| Long term, in the sell zone | 9,294 | 49% vs 49% | -0.19% | none (t -0.02) |
+
+**No rule showed an edge**, so every call is labelled "Not backed by past testing". The zones
+are still useful as levels to watch and as a disciplined way to set entry and stop prices, but
+they have not been shown to improve returns on this data. A longer history (the test uses what is
+stored; setup now downloads 5 years) and re-testing as data accumulates are what could change it.

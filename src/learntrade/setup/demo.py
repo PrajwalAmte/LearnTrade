@@ -145,3 +145,117 @@ def _build_correlation_matrix() -> np.ndarray:
                 corr[i, j] = corr[j, i] = 0.1   # cross-sector
 
     return corr
+
+
+# ── Everything else a rich demo needs: names, financials, headlines, analysts, a sample portfolio ──
+
+_NAME_FIRST = ["Alder", "Bright", "Cinder", "Dover", "Elm", "Fable", "Garnet", "Harbor", "Iris", "Juniper",
+               "Kestrel", "Lumen", "Maple", "Nova", "Opal", "Pine", "Quartz", "Raven", "Sable", "Tidal",
+               "Umber", "Vale", "Willow", "Xenon", "Yarrow", "Zephyr", "Amber", "Birch", "Coral", "Dune",
+               "Ember", "Fjord", "Glen", "Hazel", "Indigo", "Jade", "Kelp", "Lark", "Mesa", "Nimbus",
+               "Onyx", "Prism", "Quill", "Reef", "Slate", "Thistle", "Ursa", "Vireo", "Wren", "Yew"]
+_NAME_KIND = {"tech": ["Systems", "Software", "Networks", "Devices", "Labs"],
+              "finance": ["Bank", "Capital", "Insurance", "Credit", "Trust"],
+              "health": ["Health", "Pharma", "Medical", "Biotech", "Care"],
+              "energy": ["Energy", "Power", "Oil & Gas", "Solar", "Utilities"],
+              "consumer": ["Foods", "Retail", "Brands", "Beverages", "Home"]}
+_SECTOR_LABEL = {"tech": "Technology", "finance": "Financials", "health": "Healthcare",
+                 "energy": "Energy", "consumer": "Consumer"}
+_DEMO_BROKERS = ["Halden Securities", "Corvale Capital", "Northgate Research", "Ember Street Partners"]
+
+
+def demo_company_names() -> dict[str, tuple[str, str]]:
+    """symbol -> (fictional company name, sector)."""
+    out, i = {}, 0
+    for sector, syms in _SECTORS.items():
+        for j, sym in enumerate(syms):
+            out[sym] = (f"{_NAME_FIRST[i]} {_NAME_KIND[sector][j % 5]} Ltd", sector)
+            i += 1
+    return out
+
+
+def generate_demo_extras(store: PITStore, data_dir: Path, mic: str = "XNYS") -> None:
+    """
+    Fill the demo workspace so EVERY feature has something to show: company names, four years of
+    financial statements, headlines (some are broker calls from fictional firms), analyst
+    consensus and a sample portfolio. Everything is invented; nothing refers to a real company.
+    Call after ``generate_demo_data`` and before training (the model then uses the financials).
+    """
+    import json
+    import time
+
+    from learntrade.data.corpus.store import CorpusStore
+    from learntrade.portfolio.book import save_holdings
+    from learntrade.portfolio.resolve import Holding
+
+    rng = np.random.default_rng(2024)
+    now = datetime.now(tz=UTC)
+    names = demo_company_names()
+    bars = store.query_bars([InstrumentId(f"{mic}:{s}") for s in names], as_of=now, since=now - timedelta(days=20))
+    last: dict[str, float] = {}
+    for r in bars.sort("event_time").iter_rows(named=True):
+        last[r["instrument_id"].split(":")[1]] = float(r["close"])
+
+    obs: list[Observation] = []
+    for sym, (name, _sector) in names.items():
+        iid = InstrumentId(f"{mic}:{sym}")
+        obs.append(Observation(instrument_id=iid, source_id="demo", kind="other", event_time=now, available_at=now,
+                               source_version="instrument_meta", pit_level="none",
+                               payload={"instrument_type": "EQUITY", "name": name}))
+        price = last.get(sym, 100.0)
+        pe, shares = rng.uniform(9, 38), rng.uniform(1e8, 9e8)
+        roe, margin, growth = rng.uniform(0.05, 0.30), rng.uniform(0.04, 0.24), rng.uniform(-0.05, 0.30)
+        for k in range(4):                                   # four annual statements, newest first
+            end = now - timedelta(days=60 + 365 * k)
+            ni = price / pe * shares * (1 + growth) ** (-k)
+            equity = ni / roe
+            obs.append(Observation(
+                instrument_id=iid, source_id="demo", kind="fundamental", event_time=end,
+                available_at=end + timedelta(days=60), source_version="annual", pit_level="partial",
+                payload={"period": "annual", "net_income": ni, "revenue": ni / margin,
+                         "gross_profit": ni / margin * rng.uniform(.25, .65), "eps": ni / shares,
+                         "equity": equity, "shares": shares, "assets": equity * rng.uniform(1.5, 4),
+                         "debt": equity * rng.uniform(0, 1.2), "cfo": ni * rng.uniform(.8, 1.4)}))
+    store.ingest(obs)
+
+    sample = ["SYM03", "SYM12", "SYM25", "SYM31", "SYM44", "SYM07", "SYM18", "SYM36"]
+    featured = sample + ["SYM01", "SYM15", "SYM27", "SYM40"]
+    corpus = CorpusStore(Path(data_dir) / "corpus.duckdb")
+    for k, sym in enumerate(featured):
+        base_name = names[sym][0].removesuffix(" Ltd")
+        price = last.get(sym, 100.0)
+        rows = [f"{base_name}: {_DEMO_BROKERS[k % 4]} maintains Buy, target price {round(price * 1.14, 2)}",
+                f"{_DEMO_BROKERS[(k + 1) % 4]} cuts {base_name} to Hold, lowers target to {round(price * 1.02, 2)}",
+                f"{base_name} reports steady quarter as margins hold",
+                f"{base_name} announces new product line for next year"]
+        for j, title in enumerate(rows):
+            corpus.ingest_document(
+                text=f"{title}\nhttps://example.invalid/demo/{sym}/{j}", instrument_ids=[f"{mic}:{sym}"],
+                available_at=(now - timedelta(days=2, hours=7 * j + k)).replace(tzinfo=None), source_id="demo",
+                doc_type="news", title=title, metadata={"url": f"https://example.invalid/demo/{sym}/{j}"},
+                pit_level="partial")
+    corpus.close()
+
+    cache = {}
+    for sym in featured:
+        p = last.get(sym, 100.0)
+        buy, hold, sell = int(rng.integers(5, 20)), int(rng.integers(3, 12)), int(rng.integers(0, 5))
+        mean = p * rng.uniform(.93, 1.22)
+        cache[sym] = {"at": time.time() + 86400 * 365, "data": {
+            "analysts": buy + hold + sell, "buy": buy, "hold": hold, "sell": sell, "key": "buy",
+            "target_mean": round(mean, 2), "target_low": round(p * .78, 2), "target_high": round(p * 1.45, 2),
+            "price": round(p, 2), "upside": round(mean / p - 1, 4), "source": "analyst consensus"}}
+    (Path(data_dir) / "analyst_cache.json").write_text(json.dumps(cache))
+
+    # A sample portfolio so the portfolio page works straight away (replace it with your own file)
+    picks = [("SYM03", 220, .62), ("SYM12", 480, 1.30), ("SYM25", 150, .85), ("SYM31", 300, 1.05),
+             ("SYM44", 260, .74), ("SYM07", 90, 1.55), ("SYM18", 120, .95), ("SYM36", 200, 1.20)]
+    hs = [Holding(name=names[s][0], quantity=q, avg_price=round(last[s] * c, 2), id=f"{mic}:{s}", kind="stock",
+                  asset_class="Stocks", sector=_SECTOR_LABEL[names[s][1]]) for s, q, c in picks if s in last]
+    if "SYM47" in last:
+        hs.append(Holding(name="Sample Gold ETF", quantity=400, avg_price=round(last["SYM47"] * 0.9, 2),
+                          id=f"{mic}:SYM47", kind="etf", asset_class="Gold"))
+    if "SYM48" in last:
+        hs.append(Holding(name="Sample Index Fund", quantity=350, avg_price=round(last["SYM48"] * 1.1, 2),
+                          id=f"{mic}:SYM48", kind="etf", asset_class="Equity funds"))
+    save_holdings(Path(data_dir), hs, "sample portfolio (demo)")

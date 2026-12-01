@@ -29,6 +29,10 @@ reports how well that ranking has worked in testing. When testing found no edge,
 probability fields are null and `forecast_withheld` is true: report the order only as a sort of
 the list, never as a prediction, and do not estimate the missing numbers yourself. ETFs, funds
 and indices are never scored; for those, report the measured `price_summary` only.
+Stocks also carry buy/sell zones for short term, swing and long term with a hold/buy/sell call
+for each. Each call has a `confidence` from testing the rule on past data: "none" means the rule
+has not beaten an ordinary day, so say so when you quote the call; never present a zone as a
+forecast or as personal advice.
 Every stock also has a `profile` of percentiles against the market (momentum, value, quality,
 growth, risk, size). These are measured facts, safe to report even when the forecast is withheld. Start with `status` to see which markets
 have data, then `rank` for a market, and `stock` for one company. Always pass along the
@@ -133,6 +137,10 @@ def tool_stock(symbol: str, market: str | None = None, horizon: str = "swing_20d
     d = _call(w.stock, iid, horizon, model)
     d.pop("closes", None)
     d["news"] = d.get("news", [])[:8]
+    d["how_to_read_signals"] = ("signals.horizons.<short|swing|long> hold the buy/sell zone, stop level, a "
+                                "buy/hold/sell call and its past track record (confidence.level: supported, "
+                                "weak, none). Always report the confidence next to the call. 'analysts' is "
+                                "outside opinion and may be missing.")
     return d
 
 
@@ -179,10 +187,14 @@ def tool_portfolio() -> dict[str, Any]:
         raise ToolError("No portfolio imported yet. Import a broker holdings file first: the web "
                         "page's 'My portfolio', or `learntrade portfolio import <file>`.")
     keep = ("name", "id", "kind", "asset_class", "sector", "size", "weight", "value", "invested",
-            "pnl", "pnl_pct", "return_1y", "volatility", "from_1y_high", "price_source", "note")
+            "pnl", "pnl_pct", "return_1y", "volatility", "from_1y_high", "price_source", "note",
+            "signals")
     d["holdings"] = [{k: h.get(k) for k in keep} for h in d["holdings"]]
     d["about"] = ("Measured facts about the saved holdings (values in INR). 'worth_knowing' lists "
-                  "concentrations and losses; it is description, not advice. Nothing here is a forecast.")
+                  "concentrations and losses; it is description, not advice. 'signals' on each holding "
+                  "and 'trade' give hold/add/trim/sell calls from price-zone rules with each rule's "
+                  "past track record (confidence level); report the confidence with the call. "
+                  "'trade.ideas' lists stocks currently in a buy zone, as places to look, not advice.")
     return d
 
 

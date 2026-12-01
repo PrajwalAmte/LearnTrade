@@ -111,13 +111,15 @@ def demo(
     """Create clearly-labelled FAKE market data (50 made-up stocks) to try the tool offline."""
     from learntrade.core.config import get_config
     from learntrade.data.store.pit import PITStore
-    from learntrade.setup.demo import generate_demo_data
+    from learntrade.setup.demo import generate_demo_data, generate_demo_extras
 
     _setup_logging()
     cfg = get_config()
     with PITStore(cfg.workspace.data_dir) as store:
         n = generate_demo_data(store, "XNYS", n_days=days)
-    console.print(f"[green]✓[/] Created {n} fake price points for 50 made-up stocks (market XNYS).")
+        generate_demo_extras(store, cfg.workspace.data_dir)
+    console.print(f"[green]✓[/] Created {n} fake price points for 50 made-up stocks (market XNYS), "
+                  "with sample financials, headlines, analyst numbers and a sample portfolio.")
 
 
 # ---------------------------------------------------------------------------
@@ -730,6 +732,46 @@ def rank(
 # ---------------------------------------------------------------------------
 
 
+zones_app = typer.Typer(help="Buy and sell zones.")
+app.add_typer(zones_app, name="zones")
+
+
+@zones_app.command("test")
+def zones_test(
+    market: str = typer.Option("XNSE", help="MIC code"),
+    years: int = typer.Option(8, help="How many years of history to test on (what is stored is used)"),
+) -> None:
+    """Test the buy/sell zone rules on past prices and save the track record."""
+    from learntrade.core.config import get_config
+    from learntrade.data.store.pit import PITStore
+    from learntrade.quant.zone_backtest import run
+    from learntrade.quant.zones import HORIZON_LABELS
+
+    _setup_logging("WARNING")
+    cfg = get_config()
+    now = datetime.now(tz=timezone.utc)
+    with PITStore(cfg.workspace.data_dir) as store:
+        try:
+            res = run(store, market.upper(), cfg.workspace.data_dir, now,
+                      since=now.replace(year=now.year - years))
+        except ValueError as exc:
+            console.print(f"[red]{exc}[/]")
+            raise typer.Exit(1) from None
+    console.print(f"\n[bold]Zone rules, {res['market']}[/]: {res['stocks']} stocks, "
+                  f"{res['data_from']} to {res['data_through']}\n")
+    for h, rules in res["rules"].items():
+        console.print(f"[bold]{HORIZON_LABELS[h]}[/]")
+        for state, r in rules.items():
+            if r.get("hit_rate") is None:
+                console.print(f"  {r['text']:34s} {r['cases']:>6} cases  (too few)")
+                continue
+            console.print(
+                f"  {r['text']:34s} {r['cases']:>6} cases  hit {r['hit_rate']:.0%} vs {r['baseline']:.0%}"
+                f"  edge {r['edge']:+.2%}  t {r['t']}  [{r['evidence']}]")
+    console.print("\n[dim]Hit = beat the index (sell rules: lagged it) over the horizon; "
+                  "baseline = an ordinary stock-day.[/]")
+
+
 @app.command()
 def sweep(
     market: str = typer.Option("XNSE", help="MIC code"),
@@ -986,8 +1028,9 @@ def _news_context(cfg: Any, instrument_id: str, as_of: datetime) -> tuple[list[s
 def news_pull(
     market: Optional[str] = typer.Option(None, help="Limit to one MIC (default: all enabled)"),
     days: int = typer.Option(7, help="How many days back to fetch"),
+    portfolio: bool = typer.Option(False, "--portfolio", help="Only the stocks in your saved portfolio"),
 ) -> None:
-    """Fetch headlines for the universe and store them (point-in-time)."""
+    """Fetch headlines (and broker calls) for your stock list and portfolio, point-in-time."""
     from datetime import timedelta
     from learntrade.core.config import get_config
     from learntrade.data.corpus.news import ingest_news
@@ -998,15 +1041,32 @@ def news_pull(
     _setup_logging()
     cfg = get_config()
     if not cfg.data.providers.news:
-        cfg.data.providers.news = ["rss"]
-        console.print("[dim]No news provider configured — using the free 'rss' default.[/]")
+        cfg.data.providers.news = ["rss", "gnews"]
+        console.print("[dim]No news provider configured — using the free defaults (Yahoo and Google News).[/]")
     now = datetime.now(tz=timezone.utc)
     since = now - timedelta(days=days)
     markets = [market] if market else cfg.markets_enabled
 
+    # Headlines for your stock list AND the stocks in your saved portfolio.
+    from learntrade.core.types import InstrumentId as _Iid
+    from learntrade.portfolio.book import load_holdings
+    held: set = set()
+    try:
+        held = {_Iid(h.id) for h in load_holdings(cfg.workspace.data_dir)[0]
+                if h.id and not h.id.startswith("AMFI:") and h.kind in ("stock", "etf")}
+    except Exception:
+        pass
+    if portfolio:
+        if not held:
+            console.print("[yellow]No portfolio holdings saved yet.[/]")
+            raise typer.Exit(0)
+        markets = sorted({i.mic for i in held})
+
     with PITStore(cfg.workspace.data_dir) as store:
+        wanted = set(held) if portfolio else (
+            {_Iid(str(i)) for m in markets for i in store.get_universe_union(m, now)} | held)
         summary = DataEngine.from_config(store, cfg).pull(
-            since, now, markets=markets, capabilities={"news"}
+            since, now, markets=markets, capabilities={"news"}, instruments=wanted
         )
         for r in summary.results:
             status = "[green]✓[/]" if r.success else f"[red]✗ {r.error}[/]"
