@@ -10,7 +10,8 @@ Connect API, which the Kite MCP server returns:
                average_price, last_price, close_price, discrepancy, ...
   mf_holdings  folio, fund, tradingsymbol (the scheme's ISIN), quantity, average_price,
                last_price, last_price_date
-  positions    {"net": [...], "day": [...]}: tradingsymbol, exchange, product, quantity, ...
+  positions    {"net": [...], "day": [...]} (Kite Connect) or one list with view "net"/"day"
+               per row (Kite MCP): tradingsymbol, exchange, product, quantity, ...
   trades       trade_id, order_id, exchange, tradingsymbol, transaction_type, quantity,
                average_price, product, fill_timestamp / exchange_timestamp
 
@@ -112,6 +113,10 @@ def positions_summary(positions: Any) -> list[dict[str, Any]]:
 
     They are recorded, not merged into the holdings: a delivery buy made today shows up in
     Kite's holdings (as T1) from the next trading day, and merging both would count it twice.
+
+    Kite Connect returns ``{"net": [...], "day": [...]}``; the hosted Kite MCP server returns one
+    list whose rows carry ``view: "net"`` or ``view: "day"``. Only the net view is kept: the day
+    view is today's activity on the same positions, and keeping both would list each twice.
     """
     if isinstance(positions, dict) and "net" in positions:
         rows = kite_rows(positions["net"])
@@ -119,6 +124,7 @@ def positions_summary(positions: Any) -> list[dict[str, Any]]:
         return positions_summary(positions["data"])
     else:
         rows = kite_rows(positions)
+    rows = [r for r in rows if str(r.get("view") or "net").lower() == "net"]
     keep = ("tradingsymbol", "exchange", "product", "quantity", "average_price", "last_price",
             "pnl", "m2m")
     return [{k: r.get(k) for k in keep} for r in rows if (_num(r.get("quantity")) or 0) != 0]

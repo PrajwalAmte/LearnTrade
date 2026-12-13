@@ -176,6 +176,24 @@ def test_analysis_allocation_concentration_and_facts(tmp_path):
     assert a["risk"]["days"] > 100 and a["risk"]["max_drawdown"] < 0
 
 
+def test_one_short_price_history_does_not_blank_the_risk(tmp_path):
+    hs = [Holding(name="Old A", quantity=100, avg_price=100, id="XNSE:OLDA", kind="stock",
+                  asset_class="Indian stocks"),
+          Holding(name="Old B", quantity=100, avg_price=100, id="XNSE:OLDB", kind="stock",
+                  asset_class="Indian stocks"),
+          Holding(name="New C", quantity=10, avg_price=100, id="XBOM:NEWC", kind="stock",
+                  asset_class="Indian stocks")]
+    obs = (_series("XNSE:OLDA", 100, 0.1, 0.2, 1) + _series("XNSE:OLDB", 100, 0.1, 0.2, 2)
+           + _series("XBOM:NEWC", 100, 0.0, 0.2, 3, n=20))
+    with PITStore(tmp_path) as store:
+        store.ingest(obs)
+        a = analyse(store, hs)
+    r = a["risk"]
+    assert r["days"] > 100 and r["covered_weight"] < 1
+    assert [x["id"] for x in r["left_out"]] == ["XBOM:NEWC"]
+    assert any("Too little price history" in n and "New C" in n for n in a["notes"])
+
+
 def test_file_made_before_a_bonus_is_put_on_todays_basis(tmp_path):
     hs = [Holding(name="Bonus Co", quantity=40, avg_price=1610, id="XNSE:BONUSCO", kind="stock",
                   asset_class="Indian stocks", file_price=1900)]

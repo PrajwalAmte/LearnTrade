@@ -7,6 +7,7 @@ import json
 import pytest
 
 from learntrade.portfolio.book import (
+    holding_changes,
     list_snapshots,
     load_holdings,
     load_trades,
@@ -178,6 +179,41 @@ def test_a_bse_holding_is_priced_on_nse_when_listed_there(tmp_path):
            "average_price": 100, "last_price": 400}
     sync_kite(None, tmp_path, [bel], offline=True)
     assert [h.id for h in load_holdings(tmp_path)[0]] == ["XNSE:BEL"]
+
+
+def test_isin_search_finding_only_bse_still_checks_nse(tmp_path):
+    # Live case: Yahoo's ISIN search returned only BEL.BO although Kite said NSE.
+    _cache(tmp_path)
+    lookups = {**LOOKUPS,
+               "INE263A01024": [{"symbol": "BEL.BO", "exchange": "BSE", "quoteType": "EQUITY",
+                                 "sector": "Industrials", "longname": "Bharat Electronics Limited"}],
+               "PROBE:BEL.NS": [{"symbol": "BEL.NS", "exchange": "NSI", "quoteType": "EQUITY",
+                                 "sector": None, "longname": "Bharat Electronics Limited"}]}
+    (tmp_path / "portfolio" / "cache" / "symbol_lookup.json").write_text(json.dumps(lookups))
+    bel = {"tradingsymbol": "BEL", "exchange": "NSE", "isin": "INE263A01024", "quantity": 30,
+           "average_price": 427, "last_price": 421}
+    sync_kite(None, tmp_path, [bel], offline=True)
+    h = load_holdings(tmp_path)[0][0]
+    assert h.id == "XNSE:BEL" and h.sector == "Industrials"     # NSE id, BSE result's sector kept
+
+
+def test_same_isin_under_a_new_id_is_not_new_and_closed():
+    before = [Holding(name="BEL", quantity=30, avg_price=None, id="XBOM:BEL", isin="INE263A01024"),
+              Holding(name="ITC", quantity=22, avg_price=None, id="XNSE:ITC", isin="INE154A01025")]
+    after = [Holding(name="BEL", quantity=35, avg_price=None, id="XNSE:BEL", isin="INE263A01024"),
+             Holding(name="SBI", quantity=15, avg_price=None, id="XNSE:SBIN", isin="INE062A01020")]
+    ch = holding_changes(before, after)
+    assert [x["id"] for x in ch["new"]] == ["XNSE:SBIN"]
+    assert [x["id"] for x in ch["closed"]] == ["XNSE:ITC"]
+    assert ch["quantity_changed"] == [{"name": "BEL", "id": "XNSE:BEL", "before": 30, "after": 35}]
+
+
+def test_positions_from_kite_mcp_keep_the_net_view_only():
+    # The hosted Kite MCP returns one paginated list with a view field on each row.
+    rows = [{"tradingsymbol": "TCS", "exchange": "NSE", "product": "CNC", "quantity": 2, "view": "net"},
+            {"tradingsymbol": "TCS", "exchange": "NSE", "product": "CNC", "quantity": 2, "view": "day"}]
+    pos = positions_summary({"data": rows, "pagination": {"total": 2}})
+    assert [p["tradingsymbol"] for p in pos] == ["TCS"]
 
 
 def test_sync_can_drop_file_funds_and_rejects_empty_data(tmp_path):
