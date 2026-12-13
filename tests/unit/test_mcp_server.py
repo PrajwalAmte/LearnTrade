@@ -44,10 +44,16 @@ def test_tools_work_over_stdio_and_errors_are_readable(tmp_path):
         ("rank", {"market": "ZZZZ"}),
     ])
     tools = out["tools"]
-    assert set(tools) == {"status", "rank", "stock", "reliability", "evaluate", "portfolio"}
-    for name in ("status", "rank", "reliability", "evaluate", "portfolio"):
+    assert set(tools) == {"status", "rank", "stock", "reliability", "evaluate", "portfolio",
+                          "sync_portfolio", "portfolio_history", "import_tradebook",
+                          "performance", "tax_summary", "portfolio_checks", "rebalance_ideas",
+                          "log_decision", "decision_review"}
+    for name in ("status", "rank", "reliability", "evaluate", "portfolio", "portfolio_history",
+                 "performance", "tax_summary", "rebalance_ideas", "decision_review"):
         assert tools[name].annotations.read_only_hint is True
     assert tools["stock"].annotations.read_only_hint is False      # may download one symbol (opt-in)
+    assert tools["sync_portfolio"].annotations.read_only_hint is False      # saves the holdings
+    assert tools["sync_portfolio"].annotations.destructive_hint is False    # old one kept as snapshot
 
     status, rank, outside, bad = out["results"]
     st = json.loads(status.content[0].text)

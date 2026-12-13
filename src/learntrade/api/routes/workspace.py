@@ -582,6 +582,29 @@ def portfolio() -> dict[str, Any]:
     return {"ready": True, **meta, **out}
 
 
+@router.get("/portfolio/manage")
+def portfolio_manage(new_cash: float = 0.0) -> dict[str, Any]:
+    """Returns, tax, items needing attention and rebalancing, from the user's holdings,
+    trade history and policy. Changes nothing."""
+    from learntrade.portfolio.advisor import checks, rebalance, tax_report
+    from learntrade.portfolio.performance import performance
+    from learntrade.portfolio.state import load_state
+
+    if jobs.is_busy():
+        raise HTTPException(503, "LearnTrade is busy updating data. Try again in a minute.")
+    data_dir = _cfg().workspace.data_dir
+    store = _open_store()
+    try:
+        state = load_state(store, data_dir)
+        if not state.holdings:
+            return {"ready": False}
+        return {"ready": True, "performance": performance(state), "tax": tax_report(state),
+                "checks": checks(store, data_dir, state),
+                "rebalance": rebalance(state, max(0.0, new_cash))}
+    finally:
+        store.close()
+
+
 def _portfolio_trade(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Hold / add / trim / sell calls for each holding, plus buy ideas from the market. Never raises."""
     from learntrade.core.types import InstrumentId

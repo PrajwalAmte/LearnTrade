@@ -32,6 +32,7 @@ LARGE_CAP_INR = 1.0e12     # about ₹1 lakh crore
 MID_CAP_INR = 3.3e11       # about ₹33,000 crore
 
 HOLDING_LIMIT, SECTOR_LIMIT, SMALL_MID_LIMIT, CORR_LIMIT = 0.15, 0.30, 0.50, 0.80
+MIN_RISK_DAYS = 60
 
 
 def _size_bucket(market_value: float | None) -> str | None:
@@ -202,13 +203,21 @@ def analyse(store: Any, holdings: list[Holding], now: datetime | None = None) ->
 
     # Risk of the current mix ---------------------------------------------------------------------
     risk: dict[str, Any] = {}
+    since = (now - timedelta(days=366)).date()
     priced = [r for r in rows if r["id"] in series and r["weight"]]
+    # The mix is measured over the days every holding has a price, so one holding with a short
+    # history (newly listed, or prices only recently downloaded) would shrink the window for all.
+    # Leave out holdings with under half the longest history (or under 60 days) and say so.
+    days_of = {r["id"]: series[r["id"]].filter(pl.col("day") >= since).height for r in priced}
+    enough = max(MIN_RISK_DAYS, max(days_of.values(), default=0) // 2)
+    left_out = [r for r in priced if days_of[r["id"]] < enough]
+    priced = [r for r in priced if days_of[r["id"]] >= enough]
     if len(priced) >= 1:
         wide = None
         for r in priced:
             g = series[r["id"]].select(["day", pl.col("close").alias(r["id"])])
             wide = g if wide is None else wide.join(g, on="day", how="full", coalesce=True)
-        wide = wide.sort("day").filter(pl.col("day") >= (now - timedelta(days=366)).date())
+        wide = wide.sort("day").filter(pl.col("day") >= since)
         wide = wide.fill_null(strategy="forward").drop_nulls()
         if wide.height >= 60:
             cols = [r["id"] for r in priced]
@@ -235,6 +244,9 @@ def analyse(store: Any, holdings: list[Holding], now: datetime | None = None) ->
                             pairs.append({"a": priced[i]["name"], "b": priced[j]["name"],
                                           "correlation": float(C[i, j])})
             risk["moving_together"] = sorted(pairs, key=lambda p: -p["correlation"])[:10]
+    if risk and left_out:
+        risk["left_out"] = [{"name": r["name"], "id": r["id"], "days": days_of[r["id"]]}
+                            for r in left_out]
 
     # Worth knowing (facts, not advice) ------------------------------------------------------------
     facts: list[str] = []
@@ -260,6 +272,10 @@ def analyse(store: Any, holdings: list[Holding], now: datetime | None = None) ->
     for p in risk.get("moving_together", [])[:3]:
         facts.append(f"{p['a']} and {p['b']} have moved almost in step over the last year "
                      f"(correlation {p['correlation']:.2f}), so they add less spread than two holdings usually do.")
+    if risk.get("left_out"):
+        names = ", ".join(f"{x['name']} ({x['days']} days)" for x in risk["left_out"])
+        notes.append(f"Too little price history to include in the last-year risk: {names}. The risk "
+                     f"figures cover {risk['covered_weight']:.0%} of the portfolio.")
     if any(r["kind"] == "fund" for r in rows):
         notes.append("Mutual funds hold many stocks of their own. LearnTrade cannot see inside them yet, "
                      "so the sector and company-size figures cover directly held stocks only.")

@@ -1198,6 +1198,15 @@ def portfolio_import(
         except ValueError as exc:
             console.print(f"[red]{exc}[/]")
             raise typer.Exit(1) from None
+    if res.get("trades"):
+        t = res["trades"]
+        console.print(f"[green]Trade history: {t['new']} new trades[/] of {t['received']} "
+                      f"({t['from']} to {t['to']}).")
+        for n in t["notes"]:
+            console.print(f"  [dim]{n}[/]")
+        if not res["holdings"]:
+            console.print("Holdings unchanged. Run [bold]learntrade portfolio performance[/].")
+            return
     for name, cols in res["columns"].items():
         console.print(f"[dim]{name}: " + ", ".join(f"{k}={v!r}" for k, v in cols.items()) + "[/]")
     found = [h for h in res["holdings"] if h["id"]]
@@ -1211,6 +1220,207 @@ def portfolio_import(
     for iid, why in res["price_problems"].items():
         console.print(f"  [yellow]no prices for {iid}: {why}[/]")
     console.print("Run [bold]learntrade portfolio show[/] to see the analysis.")
+
+
+@portfolio_app.command("sync-kite")
+def portfolio_sync_kite(
+    file: Path = typer.Argument(help="JSON with Kite data: {\"holdings\": [...], "
+                                     "\"mf_holdings\": [...], \"positions\": {...}, "
+                                     "\"trades\": [...]} (only holdings is required)."),
+    drop_file_funds: bool = typer.Option(False, help="Do not keep funds saved earlier from files."),
+    offline: bool = typer.Option(False, help="Use cached lookups only and download no prices."),
+) -> None:
+    """Save holdings from Zerodha Kite (for example saved Kite MCP results) as the portfolio."""
+    import json as _json
+
+    from learntrade.core.config import get_config
+    from learntrade.data.store.pit import PITStore
+    from learntrade.portfolio.book import sync_kite
+
+    _setup_logging("WARNING")
+    cfg = get_config()
+    d = _json.loads(Path(file).read_text())
+    if isinstance(d, list):
+        d = {"holdings": d}
+    store = None if offline else PITStore(cfg.workspace.data_dir)
+    try:
+        res = sync_kite(store, cfg.workspace.data_dir, d.get("holdings"), d.get("mf_holdings"),
+                        d.get("positions"), d.get("trades"),
+                        keep_funds_from_files=not drop_file_funds, offline=offline)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(1) from None
+    finally:
+        if store is not None:
+            store.close()
+    console.print(f"[green]Saved {res['holdings']} holdings[/] ({res['from_kite']} from Kite, "
+                  f"{len(res['kept_from_files'])} funds kept from earlier files).")
+    ch = res["changes"]
+    for label, key in (("new", "new"), ("closed", "closed")):
+        for h in ch[key]:
+            console.print(f"  {label}: {h['name']}")
+    for h in ch["quantity_changed"]:
+        console.print(f"  quantity: {h['name']} {h['before']:g} -> {h['after']:g}")
+    if res["trades_received"]:
+        console.print(f"  trades: {res['trades_new']} new of {res['trades_received']} received")
+    for n in res["notes"]:
+        console.print(f"  [dim]{n}[/]")
+    for name in res["not_found"]:
+        console.print(f"  [yellow]not found:[/] {name}")
+    for iid, why in res["price_problems"].items():
+        console.print(f"  [yellow]no prices for {iid}: {why}[/]")
+
+
+def _portfolio_state():
+    """(context manager, data_dir) for the commands below."""
+    from learntrade.core.config import get_config
+    from learntrade.portfolio.state import open_state
+
+    _setup_logging("WARNING")
+    data_dir = get_config().workspace.data_dir
+    return open_state(data_dir), data_dir
+
+
+def _rupees(v: float | None) -> str:
+    return "n/a" if v is None else f"₹{v:,.0f}"
+
+
+@portfolio_app.command("performance")
+def portfolio_performance() -> None:
+    """Returns that account for money in and out, compared with the Nifty."""
+    from learntrade.portfolio.performance import performance
+
+    ctx, _ = _portfolio_state()
+    with ctx as (_store, state):
+        p = performance(state)
+    if not p["available"]:
+        console.print(f"[yellow]{p['reason']}[/]")
+        raise typer.Exit(1)
+    rate = lambda v: "n/a" if v is None else f"{v:+.1%} a year"
+    console.print(f"[bold]Since {p['since']}[/]  money in {_rupees(p['money_in_net'])}   "
+                  f"worth {_rupees(p['value'])}   gain {_rupees(p['gain'])}")
+    console.print(f"  Your return {rate(p['xirr'])} ({rate(p['xirr_with_dividends'])} with "
+                  "estimated dividends)")
+    for b in p["benchmarks"]:
+        console.print(f"  Same money in {b['name']}: {_rupees(b['value'])}, {rate(b['xirr'])}. "
+                      f"You are {_rupees(b['you_minus_index'])} against it.")
+    for x in p["excluded"]:
+        console.print(f"  [yellow]left out:[/] {x['name']} ({x['why']})")
+    for n in p["notes"] + state.notes:
+        console.print(f"  [dim]{n}[/]")
+
+
+@portfolio_app.command("tax")
+def portfolio_tax(
+    fy: str | None = typer.Option(None, help="Financial year, e.g. 2026-27. Default: current."),
+) -> None:
+    """This year's capital gains, estimated tax and lots worth knowing about."""
+    from learntrade.portfolio.advisor import tax_report
+
+    ctx, _ = _portfolio_state()
+    with ctx as (_store, state):
+        t = tax_report(state, fy)
+    console.print(f"[bold]FY {t['financial_year']}[/]  {t['sales']} sales   estimated tax "
+                  f"{_rupees(t['estimated_tax'])}   exemption left {_rupees(t['exemption_left'])}")
+    labels = {"st_equity": "Short-term equity", "lt_equity": "Long-term equity",
+              "st_slab": "Short-term, at slab", "lt_other": "Long-term, other",
+              "intraday": "Intraday", "unknown": "Unclassified"}
+    for k, v in t["gains"].items():
+        console.print(f"  {labels.get(k, k):24s} {_rupees(v)}")
+    for x in t["turning_long_term_soon"]:
+        console.print(f"  [dim]{x['name']}: {x['quantity']:g} units turn long term on "
+                      f"{x['long_term_on']} (gain {_rupees(x['gain'])})[/]")
+    for x in t["lots_at_a_loss"]:
+        console.print(f"  [dim]{x['name']}: unrealised loss {_rupees(-x['unrealised_loss'])}[/]")
+    for n in t["notes"]:
+        console.print(f"  [dim]{n}[/]")
+
+
+@portfolio_app.command("check")
+def portfolio_check() -> None:
+    """What needs attention under your own limits, targets and stops."""
+    from learntrade.portfolio.advisor import checks
+
+    ctx, data_dir = _portfolio_state()
+    with ctx as (store, state):
+        res = checks(store, data_dir, state, remember=True)
+    if not res["items"]:
+        console.print("[green]Nothing needs attention.[/]")
+    colour = {"act": "red", "watch": "yellow", "info": "dim"}
+    for i in res["items"]:
+        new = "[bold]NEW[/] " if i["new"] else ""
+        console.print(f"  {new}[{colour[i['level']]}]{i['level']:5s}[/] {i['message']}")
+    for n in res["notes"]:
+        console.print(f"[dim]  {n}[/]")
+
+
+@portfolio_app.command("rebalance")
+def portfolio_rebalance(
+    new_cash: float = typer.Option(0.0, help="Money you plan to add, in rupees."),
+) -> None:
+    """What your limits and targets imply, with the tax and charges of each sale."""
+    from learntrade.portfolio.advisor import rebalance
+
+    ctx, _ = _portfolio_state()
+    with ctx as (_store, state):
+        res = rebalance(state, max(0.0, new_cash))
+    for s in res["sells"]:
+        console.print(f"  sell {s['quantity']:g} {s['name']} (~{_rupees(s['value'])}): "
+                      f"{'; '.join(s['why'])}. Extra tax {_rupees(s['estimated_extra_tax'])}, "
+                      f"charges {_rupees(s['estimated_charges'])}.")
+    for b in res["buys"]:
+        console.print(f"  add {_rupees(b['amount'])} to {b['asset_class']}")
+    for n in res["notes"]:
+        console.print(f"[dim]  {n}[/]")
+
+
+@portfolio_app.command("decide")
+def portfolio_decide(
+    symbol: str = typer.Argument(help="Symbol, or part of a fund's name."),
+    action: str = typer.Argument(help="buy, add, hold, trim, sell or avoid."),
+    reason: str = typer.Argument(help="Why. This is what you will look back at."),
+    price: float | None = typer.Option(None, help="Price; default is the stored close."),
+    target: float | None = typer.Option(None),
+    stop: float | None = typer.Option(None),
+    days: int = typer.Option(90, help="Judge the decision over this many days."),
+    on: str | None = typer.Option(None, help="Date (YYYY-MM-DD); default today."),
+) -> None:
+    """Record a decision and why you made it."""
+    from datetime import date
+
+    from learntrade.portfolio import journal
+
+    ctx, data_dir = _portfolio_state()
+    with ctx as (_store, state):
+        try:
+            e = journal.add(data_dir, state, symbol, action, reason, price, target, stop, days,
+                            date.fromisoformat(on) if on else None)
+        except ValueError as exc:
+            console.print(f"[red]{exc}[/]")
+            raise typer.Exit(1) from None
+    console.print(f"[green]Recorded[/] {e['action']} {e['name']} at {e['price']:,.2f}.")
+
+
+@portfolio_app.command("review")
+def portfolio_review() -> None:
+    """How your recorded decisions have turned out, against the Nifty 50."""
+    from learntrade.portfolio import journal
+
+    ctx, data_dir = _portfolio_state()
+    with ctx as (_store, state):
+        res = journal.review(data_dir, state)
+        missing = journal.unlogged(data_dir, state)
+    for d in res["decisions"]:
+        vs = d["versus_nifty50"]
+        console.print(f"  {d['date']} {d['action']:5s} {d['name'][:30]:30s} {d['outcome']}"
+                      + (f" ({vs:+.1%} vs Nifty)" if vs is not None else "")
+                      + (f", {d['level']}" if d["level"] else ""))
+    for action, s in res["by_action"].items():
+        console.print(f"[bold]{action}[/]: {s['helped']} of {s['scored']} helped")
+    if res["note"]:
+        console.print(f"[dim]{res['note']}[/]")
+    for t in missing:
+        console.print(f"  [yellow]no note:[/] {t['side']} {t['name']} on {t['day']}")
 
 
 @portfolio_app.command("refresh")

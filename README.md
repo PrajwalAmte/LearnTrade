@@ -101,6 +101,33 @@ Click **My portfolio** (top right), or **Analyse my portfolio** on the first scr
 
 From a terminal: `uv run learntrade portfolio import holdings.csv funds.xlsx`, then `uv run learntrade portfolio show`.
 
+**Sync straight from Zerodha Kite (preview).** Instead of downloading a file, you can have an AI assistant fetch your holdings from Zerodha's own [Kite MCP server](https://github.com/zerodha/kite-mcp-server) (free, read-only: it cannot place orders) and hand them to LearnTrade. LearnTrade never sees your Zerodha login. In Claude Code:
+
+```bash
+claude mcp add --transport http kite https://mcp.kite.trade/mcp
+claude mcp add learntrade -- uv run --directory /path/to/LearnTrade learntrade mcp
+```
+
+Then ask *"Sync my Kite portfolio into LearnTrade and analyse it."* The assistant asks you to log in to Kite once a day, fetches your holdings, funds, positions and today's trades, and passes them to LearnTrade's `sync_portfolio` tool. Kite only knows funds bought through Zerodha Coin, so funds you imported earlier from another file (for example Groww) are kept. Each sync or import also saves a dated snapshot, so `portfolio_history` can show how the portfolio changed. A saved JSON of Kite data also works from a terminal: `uv run learntrade portfolio sync-kite kite.json`.
+
+### Managing your portfolio
+
+These work from your holdings, your trade history and your own rules. They use no forecasts.
+
+**First, add your trade history once.** In Zerodha Console open **Reports > Tradebook**, download the equity and mutual-fund tradebooks (one file per year, as far back as you have traded) and upload them like a holdings file, or run `uv run learntrade portfolio import tradebook-2025.csv`. Kite syncs add each day's new trades. For things Zerodha does not list as trades (IPO allotments, buybacks, transfers), upload a small CSV of your own with the columns `trade_date, symbol, trade_type, quantity, price`. LearnTrade tells you wherever the history does not add up to what you hold.
+
+| What you get | Terminal | Notes |
+|---|---|---|
+| Returns that count when money went in and out (XIRR), and the same money put into the Nifty 50 and Nifty 500 | `portfolio performance` | Needs trade history. Dividends are estimated from price-source data |
+| Capital gains for the financial year, estimated tax, exemption left, lots about to turn long term, lots at a loss | `portfolio tax` | First in, first out. An estimate, not a tax return |
+| What needs attention under your limits, targets and stops, with new items marked | `portfolio check` | Run it daily |
+| What it would take to get back inside your limits and targets, with tax and charges per sale, and where new money should go | `portfolio rebalance --new-cash 20000` | A calculation, not a recommendation |
+| A journal of why you bought or sold, scored later against the Nifty | `portfolio decide TCS buy "why"`, `portfolio review` | Says little until you have about 20 entries |
+
+Put `uv run learntrade` before each command. The first four also appear on the **My portfolio** web page.
+
+**Set your own rules.** Copy `config/portfolio_policy.example.toml` to `data/portfolio/policy.toml` and edit the limits, target mix, stop levels and your tax slab. Without it, starting limits are used (15% per stock, 30% per sector, 50% in small and mid caps) and no target mix. The tax rates in it are for FY 2026-27: check them against current law.
+
 ### How every stock gets scored: the market-wide model
 
 LearnTrade does not learn only from your list. For India it learns from the whole **Nifty 500** (large, mid and small companies), and for the USA from the **S&P 500**; your own list and your portfolio are then measured against that market. This is why a small company is not "too different from your list to score": the model has seen thousands of companies like it. Adding a stock to your list never needs retraining. The first setup downloads about 500 stocks (around 10 minutes, once); updates after that are faster. Other markets without a built-in index learn from your own list.
@@ -252,7 +279,7 @@ If it says the AI is switched off, check that `enabled = true` is saved in `conf
 
 ## Use LearnTrade from Claude Code, Codex or another AI tool (MCP)
 
-LearnTrade can run as an **MCP server**, which lets an AI coding assistant ask it questions directly ("which stocks in my list look strongest, and how reliable is that ranking?") instead of reading terminal text. It is read-only: it cannot place orders and cannot change your stock lists or models.
+LearnTrade can run as an **MCP server**, which lets an AI coding assistant ask it questions directly ("which stocks in my list look strongest, and how reliable is that ranking?") instead of reading terminal text. It cannot place orders and cannot change your stock lists or models. The tools that write anything write only on your computer: `stock` with `download=True`, `sync_portfolio`, `import_tradebook`, `log_decision` and `portfolio_checks` (which remembers what it showed).
 
 What the assistant can ask:
 
@@ -264,6 +291,11 @@ What the assistant can ask:
 | `reliability` | How well the ranking has worked in testing |
 | `evaluate` | The out-of-sample comparison of all models (can take a few minutes on big lists) |
 | `portfolio` | Your imported holdings: value, profit/loss, allocation, concentration, last-year risk and "worth knowing" facts |
+| `sync_portfolio` | Saves holdings the assistant fetched from Zerodha's Kite MCP server (see [My portfolio](#my-portfolio)). Writes locally; the previous portfolio stays in the dated snapshots |
+| `portfolio_history` | The dated snapshots of your portfolio and the trades recorded from Kite syncs |
+| `import_tradebook` | Adds Console tradebook files on your computer to the trade history |
+| `performance`, `tax_summary`, `portfolio_checks`, `rebalance_ideas` | The same figures as [Managing your portfolio](#managing-your-portfolio) |
+| `log_decision`, `decision_review` | Records why you made a decision, and scores past ones |
 
 Set up your data first with the web page (so there is something to ask about), then connect the assistant. Replace `/path/to/LearnTrade` with the folder you unzipped.
 

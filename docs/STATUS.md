@@ -55,6 +55,10 @@ Last reviewed against the code on 2026-11-20 (updated after fundamentals).
 
 | Area | State |
 |---|---|
+| Kite sync (`sync_portfolio` MCP tool, `portfolio sync-kite`) | Saves holdings, mutual-fund holdings, open positions and trades that an assistant fetched from Zerodha's Kite MCP server; LearnTrade never logs in to Zerodha. Holdings are matched by the broker's own exchange, symbol and ISIN; funds saved earlier from files are kept. Tested with Kite-shaped sample data only, not yet against the live Kite MCP server |
+| Portfolio snapshots and trade ledger | Every import or sync writes a dated snapshot (`portfolio_history` MCP tool); trades from Console tradebooks and Kite syncs are kept once each. Tradebook parsing follows Zerodha's column names and is tested with made-up files, not yet with a real export |
+| Returns (XIRR, Nifty comparison), capital-gains estimate | Unit tests; tried on real Yahoo prices with a made-up tradebook. Demergers are not handled; tax rules are a simplification (no charges, surcharge or carried-forward losses) |
+| Policy checks, rebalance calculation, decision journal | Unit tests; checks and rebalance tried on a real synced portfolio |
 | GDELT news source | Written, unit-tested only; never run live |
 | LLM evidence extraction (`news extract`) | Written and cached; tested with fake model responses only, never against a real model |
 | LLM research (`analyze` when the LLM is switched on) | Orchestrator, fact sheet, roles; tested with fakes only |
@@ -71,7 +75,8 @@ Last reviewed against the code on 2026-11-20 (updated after fundamentals).
 ## Designed, not implemented
 
 - Looking inside mutual funds (their monthly stock holdings), so sector and size cover fund holdings too
-- Historical profit/loss from a tradebook (only current holdings are imported)
+- Demergers and mergers in the trade history (enter them by hand in a correction file)
+- Earnings-date alerts, and a decision journal page on the web (the journal is in the terminal and MCP tools)
 
 - Browser setup wizard and Settings pages (the old `/api/setup/*` routes are placeholders)
 - Fundamentals from FMP or Polygon (stubs that return nothing); a source with full filing history and true filing dates for non-US markets (non-US stocks use Yahoo, about three years)

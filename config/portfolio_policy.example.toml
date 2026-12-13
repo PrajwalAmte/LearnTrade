@@ -1,0 +1,37 @@
+# Your own rules for the portfolio. Copy to data/portfolio/policy.toml and edit.
+# Everything is optional; missing values use the defaults shown here. These are starting points,
+# not recommendations.
+
+[limits]
+max_stock     = 0.15   # one stock, as a share of the whole portfolio
+max_sector    = 0.30   # one sector, as a share of your directly held stocks
+max_small_mid = 0.50   # small + mid caps, as a share of your directly held stocks
+
+[stops]
+max_loss_from_cost = 0.25
+max_fall_from_high = 0.30
+stale_after_days   = 3     # warn when holdings have not been synced for this long
+
+# Target mix by asset class. Leave the section out to check only the limits above.
+# Classes: "Indian stocks", "Equity funds", "Gold", "Silver", "Debt", "Hybrid", "International".
+# [targets]
+# "Indian stocks" = 0.40
+# "Equity funds"  = 0.40
+# "Gold"          = 0.15
+# "Silver"        = 0.05
+# band            = 0.05   # how far off target before it is flagged
+
+# Used for tax estimates only. Indian rates for FY 2026-27: check them against current law.
+[tax]
+equity_stcg    = 0.20
+equity_ltcg    = 0.125
+ltcg_exemption = 125000
+other_ltcg     = 0.125
+slab_rate      = 0.30      # your income-tax slab
+cess           = 0.04
+
+# Price sources report bonus issues as splits. For tax, a bonus is different (the new shares cost
+# nothing and date from the bonus), so list each one you held through:
+# [[tax.bonus]]
+# symbol = "HDFCBANK"
+# date   = 2025-08-26

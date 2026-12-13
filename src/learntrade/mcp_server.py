@@ -2,10 +2,12 @@
 LearnTrade as an MCP server (Model Context Protocol), for Claude Code, Codex and any other
 MCP client.
 
-Read-only: these tools look at the data and models already on this computer. They never
-place orders (LearnTrade cannot) and never change your stock lists or retrain models. The one
-exception is opt-in per call: ``stock(..., download=True)`` fetches prices for a symbol that
-is not in your list and caches them locally, so it can be scored.
+These tools look at the data and models already on this computer. They never place orders
+(LearnTrade cannot) and never change your stock lists or retrain models. A few tools write
+locally: ``stock(..., download=True)`` fetches prices for a symbol that is not in your list,
+``sync_portfolio`` saves holdings that the assistant fetched from Zerodha's Kite MCP server
+(the previous portfolio stays in the dated snapshots), ``import_tradebook`` adds trades,
+``log_decision`` adds a journal entry and ``portfolio_checks`` remembers what it showed.
 
 Transport is stdio, so nothing may be printed to stdout except protocol messages; all logging
 goes to stderr.
@@ -38,6 +40,17 @@ growth, risk, size). These are measured facts, safe to report even when the fore
 have data, then `rank` for a market, and `stock` for one company. Always pass along the
 `reliability` verdict with any ranking: it says how much weight the ranking deserves. This is
 information, not financial advice, and LearnTrade never trades.
+Syncing from Zerodha Kite: LearnTrade does not log in to Zerodha. If the Kite MCP server is
+connected, call its holdings and mutual-fund holdings tools (and, if wanted, positions and
+trades), then pass their results UNCHANGED to `sync_portfolio`; do not retype or summarise the
+numbers. Then call `portfolio` for the analysis and `portfolio_history` for how it has changed.
+Managing the portfolio: `portfolio_checks` says what needs attention under the user's own limits,
+`performance` gives returns that account for money in and out, compared with the Nifty,
+`tax_summary` this year's capital gains, `rebalance_ideas` what the limits imply and what it
+would cost, and `log_decision` / `decision_review` keep the user's reasons and score them. Report
+reconciliation gaps and excluded instruments whenever figures depend on the trade history. When
+the user says they bought or sold something, offer to log why. These describe the user's own
+rules and records; do not turn them into advice to trade a security.
 """
 
 
@@ -198,6 +211,170 @@ def tool_portfolio() -> dict[str, Any]:
     return d
 
 
+def tool_sync_portfolio(holdings: list[dict[str, Any]] | dict[str, Any],
+                        mf_holdings: list[dict[str, Any]] | dict[str, Any] | None = None,
+                        positions: list[dict[str, Any]] | dict[str, Any] | None = None,
+                        trades: list[dict[str, Any]] | dict[str, Any] | None = None,
+                        keep_funds_from_files: bool = True,
+                        download_prices: bool = True) -> dict[str, Any]:
+    from learntrade.core.config import get_config
+    from learntrade.data.store.pit import PITStore
+    from learntrade.portfolio.book import sync_kite
+
+    _not_busy()
+    data_dir = get_config().workspace.data_dir
+    store = None
+    if download_prices:
+        try:
+            store = PITStore(data_dir, lock_wait=5)
+        except Exception as exc:
+            raise ToolError("The LearnTrade data is in use by another process (for example the web "
+                            "page while it updates). Try again in a minute, or call with "
+                            "download_prices=False to save the holdings without prices.") from exc
+    try:
+        res = sync_kite(store, data_dir, holdings, mf_holdings, positions, trades,
+                        keep_funds_from_files=keep_funds_from_files)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from None
+    finally:
+        if store is not None:
+            store.close()
+    res["next"] = ("Call `portfolio` for value, P&L, allocation, risk and per-holding calls, and "
+                   "`portfolio_history` for how the portfolio has changed between syncs.")
+    return res
+
+
+def tool_portfolio_history(recent_trades: int = 30) -> dict[str, Any]:
+    from learntrade.core.config import get_config
+    from learntrade.portfolio.book import list_snapshots, load_trades
+
+    data_dir = get_config().workspace.data_dir
+    snaps = list_snapshots(data_dir)
+    trades = load_trades(data_dir)
+    if not snaps and not trades:
+        raise ToolError("No saved portfolio history yet. Sync from Kite (`sync_portfolio`) or "
+                        "import a holdings file first; each later save adds a dated snapshot.")
+    n = max(0, min(int(recent_trades), len(trades)))
+    return {
+        "snapshots": snaps,
+        "trades_recorded": len(trades),
+        "recent_trades": trades[-n:] if n else [],
+        "about": ("One snapshot per day a portfolio was saved; value is at the broker's price at "
+                  "that moment, so differences mix market moves with buys and sells. The trade "
+                  "ledger holds only trades seen in syncs (Kite reports the current day's trades), "
+                  "so it is not a full history."),
+    }
+
+
+def _with_state(fn) -> Any:
+    from learntrade.core.config import get_config
+    from learntrade.portfolio.state import open_state
+
+    _not_busy()
+    data_dir = get_config().workspace.data_dir
+    try:
+        ctx = open_state(data_dir, lock_wait=5)
+        with ctx as (store, state):
+            return fn(store, data_dir, state)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from None
+    except OSError as exc:
+        raise ToolError(f"Could not read the LearnTrade data: {exc}") from None
+
+
+def tool_import_tradebook(paths: list[str], download_prices: bool = True) -> dict[str, Any]:
+    from pathlib import Path
+
+    from learntrade.core.config import get_config
+    from learntrade.data.store.pit import PITStore
+    from learntrade.portfolio.book import import_trades
+    from learntrade.portfolio.ledger import is_tradebook
+    from learntrade.portfolio.performance import fetch_history
+
+    _not_busy()
+    data_dir = get_config().workspace.data_dir
+    files = []
+    for p in paths:
+        path = Path(p).expanduser()
+        if path.suffix.lower() not in (".csv", ".xlsx", ".xlsm") or not path.is_file():
+            raise ToolError(f"{p} is not a CSV or Excel file on this computer.")
+        data = path.read_bytes()
+        if not is_tradebook(data, path.name):
+            raise ToolError(f"{path.name} is not a tradebook (it needs trade_date, trade_type, "
+                            "quantity and price columns). Holdings files go to the web page or "
+                            "`learntrade portfolio import`.")
+        files.append((data, path.name))
+    try:
+        res = import_trades(data_dir, files)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from None
+    if download_prices:
+        try:
+            with PITStore(data_dir, lock_wait=5) as store:
+                res["price_problems"] = fetch_history(store, data_dir)
+        except Exception as exc:
+            res["price_problems"] = {"all": f"trades saved, but prices were not updated: {exc}"}
+    res["next"] = "Call `performance` and `tax_summary`."
+    return res
+
+
+def tool_performance() -> dict[str, Any]:
+    from learntrade.portfolio.performance import performance
+
+    def run(_store, _data_dir, state):
+        out = performance(state)
+        out["curve"] = out.get("curve", [])[-52:]
+        out["reconciliation"] = [r for r in state.reconciliation if r["status"] != "matched"]
+        out["notes"] = out.get("notes", []) + state.notes
+        return out
+
+    return _with_state(run)
+
+
+def tool_tax_summary(financial_year: str | None = None) -> dict[str, Any]:
+    from learntrade.portfolio.advisor import tax_report
+
+    return _with_state(lambda _s, _d, state: tax_report(state, financial_year))
+
+
+def tool_portfolio_checks(remember: bool = True) -> dict[str, Any]:
+    from learntrade.portfolio.advisor import checks
+
+    return _with_state(lambda store, data_dir, state: checks(store, data_dir, state, remember))
+
+
+def tool_rebalance_ideas(new_cash: float = 0.0) -> dict[str, Any]:
+    from learntrade.portfolio.advisor import rebalance
+
+    return _with_state(lambda _s, _d, state: rebalance(state, max(0.0, float(new_cash))))
+
+
+def tool_log_decision(symbol: str, action: str, reason: str, price: float | None = None,
+                      target: float | None = None, stop: float | None = None,
+                      horizon_days: int = 90, date: str | None = None) -> dict[str, Any]:
+    from datetime import date as _date
+
+    from learntrade.portfolio import journal
+
+    def run(_store, data_dir, state):
+        day = _date.fromisoformat(date) if date else None
+        return journal.add(data_dir, state, symbol, action, reason, price, target, stop,
+                           horizon_days, day)
+
+    return _with_state(run)
+
+
+def tool_decision_review() -> dict[str, Any]:
+    from learntrade.portfolio import journal
+
+    def run(_store, data_dir, state):
+        out = journal.review(data_dir, state)
+        out["trades_without_a_note"] = journal.unlogged(data_dir, state)
+        return out
+
+    return _with_state(run)
+
+
 # ── Server ────────────────────────────────────────────────────────────────────
 
 def build_server():
@@ -232,6 +409,46 @@ def build_server():
                 "allocation by asset class, sector and company size, concentration, last-year risk of "
                 "the current mix, and plain facts worth knowing (e.g. a sector over 30%). Measured, "
                 "not predicted.", annotations=ro)(tool_portfolio)
+    sync_ann = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True,
+                               openWorldHint=True)
+    server.tool(name="sync_portfolio", description="Save the user's Zerodha holdings, fetched by "
+                "the assistant from the Kite MCP server, as LearnTrade's portfolio. Pass the Kite "
+                "holdings result as `holdings` and the mutual-fund holdings result as "
+                "`mf_holdings` unchanged (optionally `positions` and `trades`). Funds saved "
+                "earlier from files are kept unless keep_funds_from_files=False. Downloads prices "
+                "for the holdings unless download_prices=False. Returns what changed since the "
+                "last save.", annotations=sync_ann)(tool_sync_portfolio)
+    server.tool(name="portfolio_history", description="The dated snapshots of the saved portfolio "
+                "(value, money invested, number of holdings per day) and the trades recorded from "
+                "Kite syncs.", annotations=ro)(tool_portfolio_history)
+    writes = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
+    server.tool(name="import_tradebook", description="Add Zerodha Console tradebook files (CSV or "
+                "Excel, equity and mutual funds) on this computer to the trade ledger, or a "
+                "correction file with the same columns (IPO allotment, transfer). Takes a list of "
+                "file paths. Downloads price history back to the first trade unless "
+                "download_prices=False.", annotations=ToolAnnotations(
+                    readOnlyHint=False, destructiveHint=False, idempotentHint=True,
+                    openWorldHint=True))(tool_import_tradebook)
+    server.tool(name="performance", description="Returns that account for when money went in and "
+                "out (XIRR), the same cash flows into the Nifty 50 and Nifty 500, dividends, and a "
+                "weekly value curve. Needs trade history.", annotations=ro)(tool_performance)
+    server.tool(name="tax_summary", description="Indian capital gains for a financial year (e.g. "
+                "'2026-27', default the current one): realised gains by type, estimated tax, "
+                "exemption left, lots about to turn long term and lots at a loss. An estimate.",
+                annotations=ro)(tool_tax_summary)
+    server.tool(name="portfolio_checks", description="What needs attention today under the user's "
+                "own limits, targets and stops, with new items marked.",
+                annotations=writes)(tool_portfolio_checks)
+    server.tool(name="rebalance_ideas", description="Trims the user's limits and targets imply, "
+                "with tax and charges for each sale, and where new_cash (rupees) would go. A "
+                "calculation, not a recommendation.", annotations=ro)(tool_rebalance_ideas)
+    server.tool(name="log_decision", description="Record why the user bought, added, held, "
+                "trimmed, sold or avoided something (action), so it can be scored later. Price "
+                "defaults to the stored close on the date.",
+                annotations=writes)(tool_log_decision)
+    server.tool(name="decision_review", description="Past decisions scored against the Nifty 50 "
+                "over the same days, and recent trades with no note.",
+                annotations=ro)(tool_decision_review)
     server.tool(name="evaluate", description="Fair out-of-sample comparison of a momentum baseline, ridge, "
                 "LightGBM and the ranker on the same stocks, dates and costs. Can take from seconds "
                 "to several minutes depending on the number of stocks.", annotations=ro)(tool_evaluate)

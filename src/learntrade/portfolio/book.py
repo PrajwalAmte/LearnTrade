@@ -1,9 +1,14 @@
 """
 The user's saved holdings and the prices behind them.
 
-Holdings are kept in ``<data>/portfolio/holdings.json`` (one portfolio; a new import replaces
-it). Prices go into the point-in-time store like any other data: exchange prices for stocks and
-ETFs from Yahoo Finance, daily NAVs for mutual funds from mfapi.in.
+Holdings are kept in ``<data>/portfolio/holdings.json`` (the current portfolio; a new import or
+Kite sync replaces it). Every save also writes a dated copy to ``<data>/portfolio/snapshots/``
+(one per day, the day's last save wins), so the portfolio's history builds up over time. Trades
+from Kite syncs and Console tradebooks go into ``<data>/portfolio/trades.json``, one entry per
+trade (see ``ledger``).
+
+Prices go into the point-in-time store like any other data: exchange prices for stocks and ETFs
+from Yahoo Finance, daily NAVs for mutual funds from mfapi.in.
 """
 
 from __future__ import annotations
@@ -17,6 +22,7 @@ from typing import Any
 import httpx
 
 from learntrade.core.types import InstrumentId, Observation
+from learntrade.portfolio.ledger import is_tradebook, parse_tradebook, trade_key
 from learntrade.portfolio.resolve import Holding
 
 logger = logging.getLogger(__name__)
@@ -30,14 +36,97 @@ def portfolio_dir(data_dir: Path) -> Path:
     return d
 
 
-def save_holdings(data_dir: Path, holdings: list[Holding], source: str) -> Path:
-    p = portfolio_dir(data_dir) / "holdings.json"
-    p.write_text(json.dumps({
-        "imported_at": datetime.now(tz=UTC).isoformat(timespec="seconds"),
+def _totals(holdings: list[Holding]) -> dict[str, Any]:
+    """Value at the broker's price (no download needed) and money put in, for the snapshot."""
+    value = sum(h.quantity * h.file_price for h in holdings if h.file_price)
+    invested = sum(h.quantity * h.avg_price for h in holdings if h.avg_price and h.file_price)
+    return {"value": value or None, "invested": invested or None,
+            "pnl": (value - invested) if value and invested else None,
+            "priced": sum(1 for h in holdings if h.file_price), "holdings": len(holdings)}
+
+
+def save_holdings(data_dir: Path, holdings: list[Holding], source: str,
+                  extra: dict[str, Any] | None = None) -> Path:
+    """Save THE portfolio, plus today's dated snapshot (``extra`` goes into the snapshot only)."""
+    now = datetime.now(tz=UTC)
+    doc = {
+        "imported_at": now.isoformat(timespec="seconds"),
         "source": source,
         "holdings": [h.to_dict() for h in holdings],
-    }, indent=2))
+    }
+    p = portfolio_dir(data_dir) / "holdings.json"
+    p.write_text(json.dumps(doc, indent=2))
+    snap = portfolio_dir(data_dir) / "snapshots"
+    snap.mkdir(exist_ok=True)
+    (snap / f"{now.date().isoformat()}.json").write_text(
+        json.dumps({**doc, "totals": _totals(holdings), **(extra or {})}, indent=2))
     return p
+
+
+def list_snapshots(data_dir: Path) -> list[dict[str, Any]]:
+    """One summary per saved day, oldest first: date, source, totals."""
+    d = Path(data_dir) / "portfolio" / "snapshots"
+    out: list[dict[str, Any]] = []
+    for f in sorted(d.glob("*.json")) if d.exists() else []:
+        try:
+            s = json.loads(f.read_text())
+        except ValueError:
+            continue
+        out.append({"date": f.stem, "saved_at": s.get("imported_at"), "source": s.get("source"),
+                    **(s.get("totals") or {})})
+    return out
+
+
+def holding_changes(before: list[Holding], after: list[Holding]) -> dict[str, list[dict[str, Any]]]:
+    """What changed between two saves: new holdings, closed ones, and quantity changes."""
+    def key(h: Holding) -> str:
+        return h.id or h.isin or h.name
+
+    def brief(h: Holding) -> dict[str, Any]:
+        return {"name": h.name, "id": h.id, "quantity": h.quantity}
+
+    a, b = {key(h): h for h in before}, {key(h): h for h in after}
+    # The same security under a new id (e.g. its listing moved from BSE to NSE) is not a sale
+    # and a purchase: pair a "closed" and a "new" holding that share an ISIN.
+    closed_by_isin = {a[k].isin: k for k in a if k not in b and a[k].isin}
+    pairs = [(closed_by_isin[b[k].isin], k) for k in b
+             if k not in a and b[k].isin in closed_by_isin]
+    paired_a, paired_b = {p[0] for p in pairs}, {p[1] for p in pairs}
+    same = [(a[ka], b[kb]) for ka, kb in pairs] + [(a[k], b[k]) for k in b if k in a]
+    return {
+        "new": [brief(b[k]) for k in b if k not in a and k not in paired_b],
+        "closed": [brief(a[k]) for k in a if k not in b and k not in paired_a],
+        "quantity_changed": [
+            {"name": y.name, "id": y.id, "before": x.quantity, "after": y.quantity}
+            for x, y in same if abs(x.quantity - y.quantity) > 1e-6],
+    }
+
+
+def _read_trades(data_dir: Path) -> dict[str, dict[str, Any]]:
+    p = Path(data_dir) / "portfolio" / "trades.json"
+    if not p.exists():
+        return {}
+    return {trade_key(t): t for t in json.loads(p.read_text()).values()}
+
+
+def load_trades(data_dir: Path) -> list[dict[str, Any]]:
+    return sorted(_read_trades(data_dir).values(), key=lambda t: t.get("time") or "")
+
+
+def merge_trades(data_dir: Path, trades: list[dict[str, Any]]) -> int:
+    """Add trades to the ledger; the same trade again adds nothing. Returns the new count.
+
+    A tradebook row wins over a Kite one for the same trade: it carries the ISIN."""
+    book = _read_trades(data_dir)
+    added = 0
+    for t in trades:
+        key = trade_key(t)
+        old = book.get(key)
+        added += old is None
+        if old is None or not (old.get("isin") and not t.get("isin")):
+            book[key] = t
+    (portfolio_dir(data_dir) / "trades.json").write_text(json.dumps(book, indent=2))
+    return added
 
 
 def load_holdings(data_dir: Path) -> tuple[list[Holding], dict[str, Any]]:
@@ -110,9 +199,20 @@ def import_portfolio(store: Any, data_dir: Path, files: list[tuple[bytes, str]],
     """
     Parse one or more broker files, find each holding, save them as THE portfolio, and download
     prices. Several files (e.g. a Zerodha stocks export and a Groww funds export) are combined.
+    Tradebooks among them go into the trade ledger instead (a list of trades is not a list of
+    what you hold).
     """
     from learntrade.portfolio.importer import parse_holdings
     from learntrade.portfolio.resolve import Resolver, resolve
+
+    books = [f for f in files if is_tradebook(*f)]
+    files = [f for f in files if f not in books]
+    ledger = import_trades(data_dir, books) if books else None
+    if ledger and not files:
+        holdings, _ = load_holdings(data_dir)
+        problems = {} if offline else _fetch_all(store, data_dir, holdings)
+        return {"holdings": [], "columns": {}, "skipped": [], "price_problems": problems,
+                "trades": ledger}
 
     raw, columns, skipped = [], {}, []
     for data, name in files:
@@ -124,12 +224,91 @@ def import_portfolio(store: Any, data_dir: Path, files: list[tuple[bytes, str]],
         raise ValueError("No holdings found. The file needs a table with a quantity column and a "
                          "name, symbol or ISIN column. " + " ".join(skipped))
     holdings = resolve(raw, Resolver(portfolio_dir(data_dir) / "cache", offline=offline))
-    save_holdings(data_dir, holdings, ", ".join(n for _, n in files))
-    problems = {} if offline else fetch_prices(store, holdings)
+    names = ", ".join(n for _, n in files)
+    for h in holdings:
+        h.source = names
+    save_holdings(data_dir, holdings, names)
+    problems = {} if offline else _fetch_all(store, data_dir, holdings)
     return {"holdings": [h.to_dict() for h in holdings], "columns": columns,
-            "skipped": skipped, "price_problems": problems}
+            "skipped": skipped, "price_problems": problems, "trades": ledger}
+
+
+def _fetch_all(store: Any, data_dir: Path, holdings: list[Holding]) -> dict[str, str]:
+    """Recent prices for the holdings; with a trade history, also prices back to the first trade."""
+    from learntrade.portfolio.performance import fetch_history
+
+    problems = fetch_prices(store, holdings) if holdings else {}
+    if load_trades(data_dir):
+        problems.update(fetch_history(store, data_dir))
+    return problems
 
 
 def refresh_prices(store: Any, data_dir: Path) -> dict[str, str]:
     holdings, _ = load_holdings(data_dir)
-    return fetch_prices(store, holdings) if holdings else {}
+    return _fetch_all(store, data_dir, holdings)
+
+
+def import_trades(data_dir: Path, files: list[tuple[bytes, str]]) -> dict[str, Any]:
+    """Add Console tradebooks (or hand-made correction files) to the ledger. Holdings are not
+    touched, and no prices are downloaded."""
+    trades: list[dict[str, Any]] = []
+    notes: list[str] = []
+    for data, name in files:
+        rows, why = parse_tradebook(data, name)
+        trades += rows
+        notes += [f"{name}: {w}" for w in why]
+    if not trades:
+        raise ValueError("No trades found. A tradebook needs the columns symbol or isin, "
+                         "trade_date, trade_type, quantity and price. " + " ".join(notes))
+    new = merge_trades(data_dir, trades)
+    days = sorted(t["date"] for t in trades)
+    return {"received": len(trades), "new": new, "from": days[0], "to": days[-1],
+            "notes": notes}
+
+
+KITE_SOURCE = "kite"
+
+
+def sync_kite(store: Any, data_dir: Path, holdings: Any, mf_holdings: Any = None,
+              positions: Any = None, trades: Any = None, keep_funds_from_files: bool = True,
+              offline: bool = False) -> dict[str, Any]:
+    """
+    Make the Kite data the saved portfolio. ``store`` may be None to skip downloading prices.
+
+    Kite only knows mutual funds bought through Zerodha Coin. With ``keep_funds_from_files``
+    (the default), funds saved earlier from a broker file (e.g. a Groww statement) and not in the
+    Kite data are kept, so a sync does not silently drop them. Stocks and ETFs always come from
+    Kite alone: the demat account is the record of what you own there.
+    """
+    from learntrade.portfolio.kite import holdings_to_raw, normalise_trades, positions_summary
+    from learntrade.portfolio.resolve import Resolver, resolve
+
+    raw, notes = holdings_to_raw(holdings, mf_holdings)
+    if not raw:
+        raise ValueError("The Kite data has no holdings with a quantity. Pass the result of the "
+                         "Kite MCP holdings tool (and the mutual-fund holdings tool) unchanged. "
+                         + " ".join(notes))
+    previous, _ = load_holdings(data_dir)
+    synced = resolve(raw, Resolver(portfolio_dir(data_dir) / "cache", offline=offline))
+    for h in synced:
+        h.source = KITE_SOURCE
+    kept: list[Holding] = []
+    if keep_funds_from_files:
+        have = {h.id for h in synced if h.id} | {h.isin for h in synced if h.isin}
+        kept = [h for h in previous if h.kind == "fund" and h.source != KITE_SOURCE
+                and h.id not in have and h.isin not in have]
+    final = synced + kept
+    ledger, trade_notes = normalise_trades(trades)
+    save_holdings(data_dir, final, "Kite" + (" + funds from earlier files" if kept else ""),
+                  extra={"positions": positions_summary(positions), "notes": notes + trade_notes})
+    new_trades = merge_trades(data_dir, ledger) if ledger else 0
+    problems = _fetch_all(store, data_dir, final) if store is not None and not offline else {}
+    return {
+        "holdings": len(final), "from_kite": len(synced),
+        "kept_from_files": [{"name": h.name, "id": h.id, "source": h.source} for h in kept],
+        "not_found": [h.name for h in synced if not h.id],
+        "changes": holding_changes(previous, final),
+        "trades_received": len(ledger), "trades_new": new_trades,
+        "open_positions": len(positions_summary(positions)),
+        "notes": notes + trade_notes, "price_problems": problems,
+    }

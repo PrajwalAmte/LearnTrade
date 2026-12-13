@@ -387,6 +387,12 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--s
         </div>
       </div>
       <div class="kpis" id="pfKpis"></div>
+      <div class="card" id="pfAlertCard" hidden><h2>Needs attention</h2><p class="card-sub">From your own limits, targets and stops.</p><ul class="small" id="pfAlerts" style="margin:8px 0 0;padding-left:18px"></ul></div>
+      <div class="card" id="pfPerfCard" hidden><h2>Returns against the Nifty</h2><p class="card-sub" id="pfPerfSub"></p><div class="facts" id="pfPerf"></div><ul class="small muted" id="pfPerfNotes" style="padding-left:18px"></ul></div>
+      <div class="grid2">
+        <div class="card" id="pfTaxCard" hidden><h2>Capital gains this year</h2><p class="card-sub" id="pfTaxSub"></p><ul class="small" id="pfTax" style="margin:8px 0 0;padding-left:18px"></ul></div>
+        <div class="card" id="pfRebCard" hidden><h2>Back inside your limits</h2><p class="card-sub">What your rules imply, with tax and charges. Not a recommendation.</p><ul class="small" id="pfReb" style="margin:8px 0 0;padding-left:18px"></ul></div>
+      </div>
       <div class="card" id="pfWorthCard"><h2>Worth knowing</h2><ul class="small" id="pfWorth" style="margin:8px 0 0;padding-left:18px"></ul></div>
       <div class="grid2">
         <div class="card" id="pfCallsCard"><h2>Hold, add, trim or sell</h2><p class="card-sub">What the zone rules say for each holding, using your position. Each rule's past record is on the stock's page.</p><div class="callgroups" id="pfCalls"></div></div>
@@ -403,7 +409,7 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--s
     <div class="card" id="pfImport">
       <h2>Upload your holdings</h2>
       <p class="card-sub">Zerodha (Kite or Console), Groww, or any CSV or Excel file with a name, symbol or ISIN column and a quantity column. Add a stocks file and a mutual funds file together if you have both. Nothing leaves your computer except price lookups.</p>
-      <label class="drop" id="drop" for="pfFiles" style="display:block;cursor:pointer"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg><div><b>Drop files here</b> or click to choose</div><div class="tiny muted">CSV, XLSX, up to 5 MB each</div><input type="file" id="pfFiles" multiple accept=".csv,.xlsx,.xlsm,.txt"><ul class="files" id="pfFileList"></ul></label>
+      <label class="drop" id="drop" for="pfFiles" style="display:block;cursor:pointer"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg><div><b>Drop files here</b> or click to choose</div><div class="tiny muted">Holdings files, or Zerodha Console tradebooks for returns and tax. CSV, XLSX, up to 5 MB each</div><input type="file" id="pfFiles" multiple accept=".csv,.xlsx,.xlsm,.txt"><ul class="files" id="pfFileList"></ul></label>
       <div style="margin-top:12px;display:flex;gap:8px"><button class="btn primary" id="btnPfImport"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg>Import holdings</button><button class="btn" id="btnPfCancel" hidden>Cancel</button></div>
       <div id="pfErr" class="err-card" hidden style="margin-top:12px"></div>
     </div>
@@ -894,7 +900,41 @@ async function openPf() {
     body.append(tr);
   }
   renderPfCalls(d);
+  renderPfManage();
   clear($('pfNotes')).append(...d.notes.map(x => el('li', { text: x })));
+}
+async function renderPfManage() {
+  const cards = ['pfAlertCard', 'pfPerfCard', 'pfTaxCard', 'pfRebCard'];
+  for (const c of cards) $(c).hidden = true;
+  let m; try { m = await api('/portfolio/manage'); } catch (e) { toast(e.message); return; }
+  if (!m.ready) return;
+  const signed = v => v == null ? 'n/a' : (v >= 0 ? '+' : '−') + money(Math.abs(v));
+  const list = (id, items) => clear($(id)).append(...items.map(x => el('li', { text: x })));
+  const items = m.checks.items || [];
+  $('pfAlertCard').hidden = !items.length;
+  list('pfAlerts', items.map(i => (i.level === 'act' ? 'Act: ' : i.level === 'watch' ? 'Watch: ' : '') + i.message));
+  const p = m.performance;
+  $('pfPerfCard').hidden = false;
+  clear($('pfPerf')); clear($('pfPerfNotes'));
+  if (!p.available) $('pfPerfSub').textContent = p.reason;
+  else {
+    const rate = v => v == null ? 'n/a' : pct(v) + ' a year';
+    const fact = (k, v) => $('pfPerf').append(el('div', {}, el('div', { class: 'small muted', text: k }), el('b', { text: v })));
+    $('pfPerfSub').textContent = `Since ${p.since}. Money in ${money(p.money_in_net)}, worth ${money(p.value)}, gain ${signed(p.gain)}.`;
+    fact('Your return (XIRR)', rate(p.xirr));
+    fact('With estimated dividends', rate(p.xirr_with_dividends));
+    for (const b of p.benchmarks) fact(`Same money in ${b.name}`, `${rate(b.xirr)} (you ${signed(b.you_minus_index)})`);
+    list('pfPerfNotes', p.notes.concat(p.excluded.map(x => `Left out: ${x.name} (${x.why}).`)));
+  }
+  const t = m.tax;
+  $('pfTaxCard').hidden = false;
+  $('pfTaxSub').textContent = `FY ${t.financial_year}: estimated tax ${money(t.estimated_tax)}, long-term exemption left ${money(t.exemption_left)}.`;
+  list('pfTax', t.turning_long_term_soon.map(x => `${x.name}: ${x.quantity} units turn long term on ${x.long_term_on}.`)
+    .concat(t.lots_at_a_loss.slice(0, 5).map(x => `${x.name}: unrealised loss ${money(Math.abs(x.unrealised_loss))}.`), t.notes));
+  const r = m.rebalance;
+  $('pfRebCard').hidden = false;
+  list('pfReb', r.sells.map(s => `Sell ${s.quantity} ${s.name} (about ${money(s.value)}): ${s.why.join('; ')}. Extra tax ${s.estimated_extra_tax == null ? 'unknown' : money(s.estimated_extra_tax)}.`)
+    .concat(r.buys.map(b => `Add ${money(b.amount)} to ${b.asset_class}.`), r.notes));
 }
 function renderPfCalls(d) {
   const t = d.trade || {}, sm = t.summary || {}, box = clear($('pfCalls'));

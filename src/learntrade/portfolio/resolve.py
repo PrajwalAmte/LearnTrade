@@ -45,6 +45,7 @@ class Holding:
     isin: str | None = None
     file_price: float | None = None   # price/NAV in the broker file (fallback if no live price)
     note: str | None = None           # why it could not be resolved, if so
+    source: str | None = None         # "kite" for a Kite sync; else the file it came from
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -185,11 +186,16 @@ class Resolver:
         if exact_symbol:
             want = {f"{exact_symbol}.NS", f"{exact_symbol}.BO"}
             quotes = [x for x in quotes if x.get("symbol") in want] or []
-            if not quotes:                 # the search missed it: check the exchange symbol directly
-                for suffix in (".NS", ".BO"):
-                    hit = self._probe(f"{exact_symbol}{suffix}")
-                    if hit:
-                        return hit
+            if not any(x.get("symbol") == f"{exact_symbol}.NS" for x in quotes):
+                # The search missed the NSE listing: an ISIN search often returns one listing
+                # only, sometimes BSE's. Check NSE directly before settling for BSE, keeping the
+                # sector and names the BSE result carried.
+                hit = self._probe(f"{exact_symbol}.NS")
+                if hit:
+                    base = quotes[0] if quotes else {}
+                    return {**base, **{k: v for k, v in hit.items() if v is not None}}
+            if not quotes:
+                return self._probe(f"{exact_symbol}.BO")
         quotes.sort(key=lambda x: 0 if x.get("exchange") == "NSI" else 1)
         return quotes[0] if quotes else None
 
@@ -310,10 +316,19 @@ def resolve(raw: list[RawHolding], resolver: Resolver) -> list[Holding]:
         if r.isin and r.isin.startswith("INF") or (r.name and _has(r.name, "FUND", "PLAN", "SCHEME")
                                                   and not sym):
             fund = resolver.find_fund(r.isin, r.name or r.symbol)
+        # The broker named the exchange and symbol (Kite sync): that listing is authoritative;
+        # the lookup only adds the sector and whether it is an ETF.
+        broker_mic = {"NSE": "XNSE", "BSE": "XBOM"}.get((r.exchange or "").upper()) if sym else None
         if fund is None or "ETF" in (fund.get("category", "") + fund.get("name", "")).upper():
-            if r.isin and r.isin.startswith("IN"):
+            if broker_mic == "XBOM":
+                # Demat shares can be sold on either exchange, and the price source has far
+                # longer NSE histories: use the NSE listing whenever there is one.
+                listed = resolver._probe(f"{sym}.NS")
+            if broker_mic:
+                listed = listed or resolver.find_listed(r.isin or sym, exact_symbol=sym)
+            elif r.isin and r.isin.startswith("IN"):
                 listed = resolver.find_listed(r.isin)
-            if listed is None and sym:
+            if listed is None and sym and not broker_mic:
                 listed = resolver.find_listed(sym, exact_symbol=sym)
             if listed is None and r.name and not (r.isin or "").startswith("INF"):
                 listed = resolver.find_listed(r.name)
@@ -328,6 +343,17 @@ def resolve(raw: list[RawHolding], resolver: Resolver) -> list[Holding]:
             else:
                 h.kind, h.asset_class = "stock", "Indian stocks"
                 h.sector = h.sector or listed.get("sector")
+        elif broker_mic:
+            # The lookup failed (offline, or the price source does not know it yet), but the
+            # broker's own exchange and symbol are enough to price it.
+            h.id = f"{broker_mic}:{sym}"
+            h.name = r.name or (fund or {}).get("name") or sym
+            if fund is None and is_company(None, h.id, h.name):
+                h.kind, h.asset_class = "stock", "Indian stocks"
+            else:
+                h.kind, h.asset_class = "etf", etf_class(h.name)
+            h.note = ("Sector unknown: the symbol came from your broker but the lookup found no "
+                      "details.")
         elif fund is not None:
             h.id, h.kind = f"AMFI:{fund['code']}", "fund"
             h.category = fund.get("category") or h.category

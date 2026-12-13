@@ -86,6 +86,7 @@ class RawHolding:
     value: float | None = None
     sector: str | None = None
     category: str | None = None
+    exchange: str | None = None      # "NSE" / "BSE" when the broker says so (Kite sync)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
