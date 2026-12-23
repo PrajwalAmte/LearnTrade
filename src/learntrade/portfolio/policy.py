@@ -46,6 +46,11 @@ class Policy:
     bonuses: list[tuple[str, date]] = field(default_factory=list)   # (instrument id, date)
 
     source: str = "built-in defaults"
+
+    @property
+    def set_by_user(self) -> bool:
+        """False while there is no policy.toml, so nothing calls the built-in limits "yours"."""
+        return self.source != "built-in defaults"
     problems: list[str] = field(default_factory=list)
 
 

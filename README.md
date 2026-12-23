@@ -22,7 +22,7 @@ It works for **any country's stock market** that has a market profile (India, US
 
 - It does not trade for you or touch your broker account. You stay in control.
 - It does not read social media. News is headlines only.
-- It does not send your data anywhere. Everything stays in the `data` folder on your computer.
+- It does not send your data anywhere on its own. Everything stays in the `data` folder on your computer. The one exception is a choice you make: if you turn on [Ask](#ask-about-your-portfolio), your question and the figures needed to answer it go to the AI tool you connect.
 
 **What is finished and what is only planned?** See [docs/STATUS.md](docs/STATUS.md). It lists every feature as tested, experimental or not built yet, so you are never promised something that does not exist.
 
@@ -123,8 +123,31 @@ These work from your holdings, your trade history and your own rules. They use n
 | What needs attention under your limits, targets and stops, with new items marked | `portfolio check` | Run it daily |
 | What it would take to get back inside your limits and targets, with tax and charges per sale, and where new money should go | `portfolio rebalance --new-cash 20000` | A calculation, not a recommendation |
 | A journal of why you bought or sold, scored later against the Nifty | `portfolio decide TCS buy "why"`, `portfolio review` | Says little until you have about 20 entries |
+| **Before you buy:** how big it would be, what a 20% move in it would do to your whole portfolio, and how much of it you already own through your funds | `portfolio before-buying TCS 20000` | Overlap is measured from a year of daily moves, not from fund holdings |
+| **Before you sell:** proceeds, tax, charges, whether waiting saves tax, and your own reason for owning it | `portfolio before-selling TCS 10` | Without trade history it gives both possible taxes |
+| **Why it moved:** the market's part, the stock's own part, whether that is unusual for it, and events and headlines from the same days | `portfolio why TCS` | Headlines are possible causes, not proof |
+| **What can I add?** How much more each stock could take before a limit is hit | `portfolio room` | Room under your limits, not a tip |
+| **The price of waiting:** tax saved by holding until a lot counts as long term, and the price fall that would cancel it out | `portfolio waiting` | Needs trade history |
+| **You against the you who did nothing:** every share you sold is kept alive, so each habit (selling winners, selling losers, buying after a fall, keeping losers) gets a price in rupees | `portfolio ghost` | Needs trade history. Mostly luck below about 20 trades, and it says so |
+| **Why you own it:** write your reason and what would prove you wrong; you are told when that happens, whatever the price is doing | `portfolio because TCS "Growing fast" --wrong-if "sales_growth below 8"`, `portfolio reasons` | Company figures change only when results come out |
 
-Put `uv run learntrade` before each command. The first four also appear on the **My portfolio** web page.
+Put `uv run learntrade` before each command. All of these except the journal also appear on the **My portfolio** web page.
+
+### Ask about your portfolio
+
+Open **Ask** at the top of the page (or run `uv run learntrade portfolio ask "can I sell TCS?"`) and type a question in your own words: *"What can I add?"*, *"Why is this stock falling?"*, *"Can I sell this?"*, *"Explain my portfolio like I am new to this."* Choose **Explain terms** if you are new to investing, or **Keep it brief** if you are not.
+
+LearnTrade has no AI of its own. It uses the AI tool you already have, under your own sign-in, so there is no key to paste:
+
+1. Install [Claude Code](https://code.claude.com/docs/en/setup) or [Codex](https://developers.openai.com/codex/cli).
+2. Open a terminal and sign in once: type `claude`, or `codex login`.
+3. Open **Ask** and press **Turn on Ask**.
+
+- **What is sent:** your question, the conversation so far, and the holdings, values and tax figures looked up to answer it. They go to Anthropic (Claude Code) or OpenAI (Codex) under your account, and count towards your plan. Nothing is sent until you ask.
+- **What it can do:** only look things up in LearnTrade. It cannot trade, change your portfolio or notes, open your files, run commands or browse the web. News searches go through LearnTrade and send only the company's name.
+- **What it is told not to do:** tell you to buy or sell, or predict a price. LearnTrade has not found a rule that predicts well enough, so it lays out the tax, cost, size, overlap and your own reasons, and leaves the decision to you.
+- AI answers can be wrong. The same figures are on **My portfolio** without any AI, so you can check them there.
+- Answering takes about 10 to 25 seconds. **Codex support is new and has not been tried against a real Codex install yet.**
 
 **Set your own rules.** Copy `config/portfolio_policy.example.toml` to `data/portfolio/policy.toml` and edit the limits, target mix, stop levels and your tax slab. Without it, starting limits are used (15% per stock, 30% per sector, 50% in small and mid caps) and no target mix. The tax rates in it are for FY 2026-27: check them against current law.
 
@@ -134,17 +157,19 @@ LearnTrade does not learn only from your list. For India it learns from the whol
 
 **Where it stands against the market.** Every stock's page shows six plain measurements, as percentiles against that market (90 means higher than 90% of the stocks): price trend over the last year, value (how cheap for its earnings and assets), quality (profit, cash flow, low debt), growth (sales and profit), risk (swings and falls) and size. These are measured today, not predicted, so they are always shown, for funds and ETFs too (trend and risk only). When no forecast is shown, the ranking table shows trend, value, quality and risk instead.
 
-### Buy and sell zones, and what to hold, add, trim or sell
+### Buy and sell zones, and when a call is shown
 
-Every stock page has a **Buy and sell zones** card for three time frames: short term (about 2 weeks), swing (about 6 weeks) and long term (about 6 months). Each shows a buy zone, a sell zone and a stop level as price ranges, plus a call: **Buy, Add, Hold, Wait, Trim, Sell, Review or Avoid**, with the reasons one tap away ("Why").
+Every stock page has a **Buy and sell zones** card for three time frames: short term (about 2 weeks), swing (about 6 weeks) and long term (about 6 months). Each shows a buy zone, a sell zone and a stop level as price ranges, plus where today's price sits, in neutral words such as **Near the top of its range**, **Mid-range** or **Near its 10-day low**, with the reasons one tap away ("Why").
+
+- **A call has to be earned.** **Buy, Add, Trim** or **Sell** appears only when that rule held up on past prices. If the rule showed no edge, only a slight one, or has not been tested, no call is shown and the page says why. In the last test on the Nifty 500 no rule passed, so expect to see positions, not calls.
 
 - **Where the zones come from.** They are worked out from past prices only, and every definition is stated on the page. Short term: the last 10 days' low and high. Swing: a pullback to the 50-day average in an uptrend, up to the 60-day high. Long term: the cheapest and dearest parts of the stock's own 3-year price range. Distances scale with how much the stock normally moves in a day, so a calm stock gets a narrow zone and a wild one a wide zone.
-- **Your own position counts.** If you imported your portfolio, a call for a stock you own takes into account how much of the portfolio it is, and how far you are from your cost. A holding that is already 30% of your portfolio is never told to "Add".
-- **Every call shows how its rule did in the past.** LearnTrade tests each rule on years of prices ("when a stock was in its swing buy zone, how often did it beat the market over the next 30 trading days, compared with an ordinary day?") and prints the answer beside the call: *Held up in past testing*, *Slight edge, not conclusive*, or *Not backed by past testing*. Read the call together with that line. A zone is a level to watch, not a forecast. The test result for your market is refreshed by **Update data**, or run `uv run learntrade zones test --market XNSE`.
-- **My portfolio** shows a call for each holding, grouped as Add, Hold, Trim, Sell or Review, and a **Stocks worth a look** list: stocks from the whole Nifty 500 (or S&P 500) that are in a buy zone right now with average or better quality. They are places to start looking, with the rule's past record beside each.
+- **Your own position counts.** If you imported your portfolio, the reasons for a stock you own mention how much of the portfolio it is, and how far you are from your cost. A holding above 15% of your portfolio never gets an "Add", even from a proven rule.
+- **Every rule shows how it did in the past.** LearnTrade tests each rule on years of prices ("when a stock was in its swing buy zone, how often did it beat the market over the next 30 trading days, compared with an ordinary day?") and prints the answer: *Held up in testing*, *Slight edge in testing, not conclusive*, *No proven edge in testing* or *Not tested yet*. A zone is a level to watch, not a forecast. The test result for your market is refreshed by **Update data**, or run `uv run learntrade zones test --market XNSE`.
+- **My portfolio** groups your holdings by where each price sits in its own history (up to 3 years), with any proven calls first, and has a **Stocks worth a look** list: stocks from the whole Nifty 500 (or S&P 500) that are in a buy zone right now with average or better quality. They are places to start looking, with the rule's past record beside each.
 - **What others say.** The stock page also shows analyst opinion from outside sources, with names and dates: how many analysts rate it buy, hold or sell and their average target (from the public Yahoo Finance analysis page; it is a website, so it can be unavailable), and brokerage calls found in news headlines ("Motilal Oswal: Buy, target Rs 4,700", with a link to the article). Targets are opinions and tend to be optimistic; LearnTrade has not checked them and they never change its own calls.
 
-These are signals for your own use, shown with their evidence. They are not personal advice, LearnTrade never places orders, and in some countries (India's SEBI rules, for example) publishing buy and sell recommendations to other people needs a licence, so do not pass them on as recommendations.
+These are descriptions and signals for your own use, shown with their evidence. They are not personal advice, LearnTrade never places orders, and in some countries (India's SEBI rules, for example) publishing buy and sell recommendations to other people needs a licence, so do not pass them on as recommendations.
 
 ### Check any single stock
 
@@ -279,7 +304,7 @@ If it says the AI is switched off, check that `enabled = true` is saved in `conf
 
 ## Use LearnTrade from Claude Code, Codex or another AI tool (MCP)
 
-LearnTrade can run as an **MCP server**, which lets an AI coding assistant ask it questions directly ("which stocks in my list look strongest, and how reliable is that ranking?") instead of reading terminal text. It cannot place orders and cannot change your stock lists or models. The tools that write anything write only on your computer: `stock` with `download=True`, `sync_portfolio`, `import_tradebook`, `log_decision` and `portfolio_checks` (which remembers what it showed).
+LearnTrade can run as an **MCP server**, which lets an AI coding assistant ask it questions directly ("which stocks in my list look strongest, and how reliable is that ranking?") instead of reading terminal text. It cannot place orders and cannot change your stock lists or models. The tools that write anything write only on your computer: `stock`, `check_buy` and `explain_move` with `download=True`, `sync_portfolio`, `import_tradebook`, `log_decision`, `save_thesis`, `close_thesis` and `portfolio_checks` (which remembers what it showed). Add `--ask-only` after `learntrade mcp` to leave out every tool that changes your portfolio, trades or notes.
 
 What the assistant can ask:
 
@@ -296,6 +321,10 @@ What the assistant can ask:
 | `import_tradebook` | Adds Console tradebook files on your computer to the trade history |
 | `performance`, `tax_summary`, `portfolio_checks`, `rebalance_ideas` | The same figures as [Managing your portfolio](#managing-your-portfolio) |
 | `log_decision`, `decision_review` | Records why you made a decision, and scores past ones |
+| `room_to_add`, `check_buy`, `check_sell`, `price_of_waiting` | Before a trade: room under your limits, size and overlap, tax and charges, whether waiting pays |
+| `explain_move` | Why a price moved: the market's part, the stock's own part, events and headlines |
+| `ghost_portfolio` | What your past trading habits cost or earned against doing nothing |
+| `theses`, `save_thesis`, `close_thesis` | Why you own things, and which reasons no longer hold |
 
 Set up your data first with the web page (so there is something to ask about), then connect the assistant. Replace `/path/to/LearnTrade` with the folder you unzipped.
 
@@ -346,6 +375,7 @@ For a health check, open a terminal in the folder and run `uv run learntrade doc
 - Everything is stored in the `data` folder next to the program. Delete the folder to erase everything.
 - Prices and headlines are downloaded from free public sources. Only the stock symbols you typed are used to request them.
 - Nothing about you or your stocks is sent to the developers.
+- [Ask](#ask-about-your-portfolio) is off until you turn it on. When you ask something, your question and the portfolio figures needed to answer it are sent to the AI tool you chose, under your own account with its maker. An AI tool you connect yourself through MCP sees whatever it looks up in the same way.
 
 ---
 

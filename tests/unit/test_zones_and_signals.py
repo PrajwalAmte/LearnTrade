@@ -12,7 +12,7 @@ import pytest
 from learntrade.data.analyst import (
     parse_broker_call, parse_consensus, summarise_calls,
 )
-from learntrade.quant.signals import build_signals
+from learntrade.quant.signals import build_signals, group_by_call
 from learntrade.quant.zone_backtest import _rule_stats, track_record
 from learntrade.quant.zones import clean_bars, state_arrays, zone_arrays, zones_now
 
@@ -132,31 +132,72 @@ def _stats(evidence="none"):
         for h in ("short", "swing", "long")}}
 
 
-def test_actions_follow_zone_and_ownership():
-    buy = build_signals(_zones("in_buy_zone"), None, _stats())
+CALLS = {"Buy", "Add", "Trim", "Sell"}
+
+
+@pytest.mark.parametrize("evidence", ["none", "weak", None])
+@pytest.mark.parametrize("held", [None, {"weight": 0.05, "pnl_pct": -0.3}])
+def test_an_unproven_rule_never_gives_a_call(evidence, held):
+    stats = _stats(evidence) if evidence else None                 # None: the rules were never tested
+    seen = set()
+    for state in ("in_buy_zone", "buy_zone_downtrend", "between", "in_sell_zone", "above_sell_zone",
+                  "below_buy_zone", "below_stop"):
+        s = build_signals(_zones(state), None, stats, held)
+        for c in [s["overall"], *s["horizons"].values()]:
+            assert c["action"] is None
+            assert c["position"] and not set(c["position"].split()) & (CALLS | {"Hold", "Review", "Avoid"})
+        seen.add(s["overall"]["position"])
+    assert {"Near the top of its range", "Near the bottom of its range", "Mid-range"} <= seen
+    s = build_signals(_zones("in_buy_zone"), None, stats, held)
+    assert s["overall"]["action_withheld"] and s["horizons"]["swing"]["action_withheld"]
+    assert not build_signals(_zones("between"), None, stats, held)["overall"]["action_withheld"]
+
+
+def test_one_proven_rule_gives_a_call_only_for_its_own_time_frame():
+    stats = _stats("none")
+    stats["rules"]["swing"]["in_sell_zone"]["evidence"] = "supported"
+    s = build_signals(_zones("in_sell_zone"), None, stats, {"weight": 0.05, "pnl_pct": 0.3})
+    assert [s["horizons"][h]["action"] for h in ("short", "swing", "long")] == [None, "Trim", None]
+    assert s["overall"]["action"] == "Trim" and s["overall"]["reason"].startswith("Swing: ")
+    assert s["overall"]["position"] == "Near the top of its range"
+
+
+def test_holdings_are_grouped_with_calls_first_then_top_to_bottom():
+    pos = lambda p, a=None: {"action": a, "position": p}
+    g = group_by_call([("A", pos("Near the bottom of its range")), ("B", pos("Mid-range")),
+                       ("C", pos("Mid-range", "Trim")), ("D", pos("Above its usual range")),
+                       ("E", pos("Mid-range"))])
+    assert list(g.items()) == [("Trim", ["C"]), ("Above its usual range", ["D"]),
+                               ("Mid-range", ["B", "E"]), ("Near the bottom of its range", ["A"])]
+
+
+def test_proven_actions_follow_zone_and_ownership():
+    proven = _stats("supported")
+    buy = build_signals(_zones("in_buy_zone"), None, proven)
     assert buy["overall"]["action"] == "Buy" and not buy["held"]
-    add = build_signals(_zones("in_buy_zone"), None, _stats(), {"weight": 0.05, "pnl_pct": 0.1})
+    add = build_signals(_zones("in_buy_zone"), None, proven, {"weight": 0.05, "pnl_pct": 0.1})
     assert add["horizons"]["swing"]["action"] == "Add"
-    trim = build_signals(_zones("in_sell_zone"), None, _stats(), {"weight": 0.05, "pnl_pct": 0.3})
+    trim = build_signals(_zones("in_sell_zone"), None, proven, {"weight": 0.05, "pnl_pct": 0.3})
     assert trim["overall"]["action"] == "Trim"
-    sell = build_signals(_zones("below_stop"), None, _stats(), {"weight": 0.05, "pnl_pct": -0.3})
+    sell = build_signals(_zones("below_stop"), None, proven, {"weight": 0.05, "pnl_pct": -0.3})
     assert sell["overall"]["action"] == "Sell"
-    wait = build_signals(_zones("between"), None, _stats())
-    assert wait["overall"]["action"] == "Wait"
-    hold = build_signals(_zones("between"), None, _stats(), {"weight": 0.05, "pnl_pct": 0.0})
-    assert hold["overall"]["action"] == "Hold"
+    wait = build_signals(_zones("between"), None, proven)
+    assert wait["overall"]["action"] is None and wait["overall"]["position"] == "Mid-range"
+    hold = build_signals(_zones("between"), None, proven, {"weight": 0.05, "pnl_pct": 0.0})
+    assert hold["overall"]["action"] is None and hold["overall"]["position"] == "Mid-range"
 
 
-def test_trend_quality_and_overweight_downgrade_a_buy():
-    down = build_signals(_zones("in_buy_zone", trend="down"), None, _stats())
-    assert down["horizons"]["swing"]["action"] == "Wait"
+def test_trend_quality_and_overweight_block_even_a_proven_buy():
+    proven = _stats("supported")
+    down = build_signals(_zones("in_buy_zone", trend="down"), None, proven)
+    assert down["horizons"]["swing"]["action"] is None
     assert any("trend is down" in r for r in down["horizons"]["swing"]["reasons"])
     assert down["horizons"]["long"]["action"] == "Buy"               # trend filter is for short/swing
     junk = build_signals(_zones("in_buy_zone"), {"factors": {"quality": {"percentile": 10},
-                         "value": {"percentile": 90}}}, _stats())
-    assert junk["horizons"]["long"]["action"] == "Wait"
-    big = build_signals(_zones("in_buy_zone"), None, _stats(), {"weight": 0.30, "pnl_pct": 0.0})
-    assert big["horizons"]["swing"]["action"] == "Hold"
+                         "value": {"percentile": 90}}}, proven)
+    assert junk["horizons"]["long"]["action"] is None
+    big = build_signals(_zones("in_buy_zone"), None, proven, {"weight": 0.30, "pnl_pct": 0.0})
+    assert big["horizons"]["swing"]["action"] is None
     assert any("30% of your portfolio" in r for r in big["horizons"]["swing"]["reasons"])
 
 
@@ -167,7 +208,7 @@ def test_confidence_comes_from_the_rules_track_record_and_analysts_never_change_
     ok = build_signals(_zones("in_buy_zone"), None, _stats("supported"))
     assert ok["horizons"]["swing"]["confidence"]["level"] == "supported"
     cons = {"analysts": 20, "buy": 3, "hold": 10, "sell": 7, "target_mean": 90.0, "upside": -0.1}
-    withc = build_signals(_zones("in_buy_zone"), None, _stats(), consensus=cons)
+    withc = build_signals(_zones("in_buy_zone"), None, _stats("supported"), consensus=cons)
     assert withc["horizons"]["swing"]["action"] == "Buy"            # unchanged
     text = " ".join(withc["horizons"]["swing"]["reasons"])
     assert "3 of 20 rate it buy" in text and "Most analysts are not positive" in text
@@ -245,11 +286,12 @@ def test_stock_and_portfolio_routes_carry_zones_and_calls(tmp_path, monkeypatch)
     c = TestClient(create_app())
     d = c.get("/api/app/stock/XNYS:SYM02").json()
     assert d["zones"]["horizons"]["swing"]["buy"][0] < d["zones"]["price"] * 1.5
-    assert d["signals"]["overall"]["action"] in {"Buy", "Wait", "Avoid"}          # not held
+    assert d["signals"]["overall"]["action"] is None                              # rules not tested here
+    assert d["signals"]["overall"]["position"]
     assert d["analysts"]["consensus"] is None and d["analysts"]["calls"] == []
     held = c.get("/api/app/stock/XNYS:SYM00").json()
     assert held["signals"]["held"] is True
-    assert held["signals"]["overall"]["action"] in {"Add", "Hold", "Trim", "Sell", "Review"}
+    assert held["signals"]["overall"]["action"] is None and held["signals"]["overall"]["position"]
     p = c.get("/api/app/portfolio").json()
     priced = [r for r in p["holdings"] if r["id"]]
     assert p["ready"] and len(p["holdings"]) == 3 and all(r["signals"] for r in priced)

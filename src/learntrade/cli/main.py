@@ -63,13 +63,15 @@ def _setup_logging(level: str = "INFO") -> None:
 def mcp(
     data_dir: Optional[str] = typer.Option(
         None, help="Folder with your LearnTrade data (default: ./data or LEARNTRADE_DATA_DIR)"),
+    ask_only: bool = typer.Option(
+        False, "--ask-only", help="Leave out every tool that changes your portfolio or notes."),
 ) -> None:
     """Run LearnTrade as an MCP server (stdio) for Claude Code, Codex and other MCP clients."""
     import os
     if data_dir:
         os.environ["LEARNTRADE_DATA_DIR"] = str(Path(data_dir).expanduser().resolve())
     from learntrade.mcp_server import serve as _serve
-    _serve()
+    _serve(ask_only)
 
 
 @app.command()
@@ -1421,6 +1423,190 @@ def portfolio_review() -> None:
         console.print(f"[dim]{res['note']}[/]")
     for t in missing:
         console.print(f"  [yellow]no note:[/] {t['side']} {t['name']} on {t['day']}")
+
+
+def _say(facts: list[str], notes: list[str]) -> None:
+    for f in facts:
+        console.print(f"  • {f}", markup=False, highlight=False)
+    for n in notes:
+        console.print(n, style="dim", markup=False, highlight=False)
+
+
+def _portfolio_facts(work) -> Any:
+    """Run ``work(store, data_dir, state)``; a mistake in what was typed is shown as one line."""
+    ctx, data_dir = _portfolio_state()
+    try:
+        with ctx as (store, state):
+            return work(store, data_dir, state)
+    except ValueError as exc:
+        console.print(str(exc), style="red", markup=False)
+        raise typer.Exit(1) from None
+
+
+@portfolio_app.command("before-buying")
+def portfolio_before_buying(
+    symbol: str = typer.Argument(help="Stock or ETF, for example TCS"),
+    amount: float = typer.Argument(help="Rupees you would put in"),
+) -> None:
+    """What a purchase would do to your whole portfolio: size, overlap and limits."""
+    from learntrade.portfolio.tradecheck import check_buy
+
+    d = _portfolio_facts(lambda store, data_dir, state: check_buy(store, data_dir, state, symbol,
+                                                                  amount, download=True))
+    console.print(d["name"], style="bold", markup=False)
+    _say(d["facts"], d["notes"])
+
+
+@portfolio_app.command("before-selling")
+def portfolio_before_selling(
+    symbol: str = typer.Argument(help="Something you hold"),
+    quantity: Optional[float] = typer.Argument(None, help="How many (default: all)"),
+) -> None:
+    """Tax, charges, the price of waiting and your own reason for owning it."""
+    from learntrade.portfolio.tradecheck import check_sell
+
+    d = _portfolio_facts(lambda store, data_dir, state: check_sell(store, data_dir, state, symbol,
+                                                                   quantity))
+    console.print(d["name"], style="bold", markup=False)
+    _say(d["facts"], d["notes"])
+
+
+@portfolio_app.command("why")
+def portfolio_why(
+    symbol: str = typer.Argument(help="Stock, for example TCS"),
+    days: int = typer.Option(30, help="How far back to look"),
+) -> None:
+    """Why a price moved: the market's part, the stock's own part, events and headlines."""
+    from learntrade.portfolio.moves import explain_move
+
+    d = _portfolio_facts(lambda store, data_dir, state: explain_move(store, data_dir, state, symbol,
+                                                                     days, download=True))
+    _say(d["facts"], [])
+    for e in d["events"]:
+        console.print(f"  {e['date']}  {e['event']}", markup=False, highlight=False)
+    if d["headlines"]:
+        console.print("Headlines (possible causes, not proof)", style="bold")
+    for h in d["headlines"]:
+        console.print(f"  {h['date']}  {h['title']}", markup=False, highlight=False)
+    _say([], d["notes"])
+
+
+@portfolio_app.command("room")
+def portfolio_room() -> None:
+    """How much more each stock could take before one of your limits is hit."""
+    from learntrade.portfolio.state import rupees
+    from learntrade.portfolio.tradecheck import room_to_add
+
+    d = _portfolio_facts(lambda _s, _d, state: room_to_add(state))
+    _say([f"{x['name']}: " + ("no limit applies" if x["room"] is None else
+                              f"{rupees(x['room'])} before {x['held_back_by']}" if x["room"] else
+                              f"none, it is at {x['held_back_by']}") for x in d["stocks"]], d["notes"])
+
+
+@portfolio_app.command("waiting")
+def portfolio_waiting() -> None:
+    """Shares close to long-term tax: what waiting saves, and the fall that would undo it."""
+    from learntrade.portfolio.state import rupees
+    from learntrade.portfolio.tradecheck import price_of_waiting
+
+    d = _portfolio_facts(lambda _s, _d, state: price_of_waiting(state))
+    _say([f"{x['name']}, {x['quantity']:g} bought {x['bought']}: wait {x['days_to_wait']} days to save "
+          f"{rupees(x['saved_by_waiting'])}, unless it falls more than {x['break_even_fall']:.1%} first"
+          for x in d["lots"]], d["notes"])
+
+
+@portfolio_app.command("ghost")
+def portfolio_ghost() -> None:
+    """You against the you who did nothing: what each trading habit cost or earned."""
+    from learntrade.portfolio.ghost import ghost
+
+    d = _portfolio_facts(lambda _s, _d, state: ghost(state))
+    if not d["available"]:
+        console.print(d["reason"], markup=False)
+        return
+    _say([h["sentence"] for h in d["habits"]], d["notes"])
+
+
+@portfolio_app.command("reasons")
+def portfolio_reasons() -> None:
+    """Why you own things, and which of those reasons no longer hold."""
+    from learntrade.portfolio import thesis
+
+    d = _portfolio_facts(thesis.review)
+    for e in d["theses"]:
+        console.print(f"{e['name']} ({e['status']}, id {e['id']}): {e['why']}", style="bold",
+                      markup=False, highlight=False)
+        _say([c["text"] for c in e["conditions"]], [])
+    without = [x["name"] for x in d["stocks_without_one"]]
+    if without:
+        _say([], ["No reason written down for: " + ", ".join(without) + ". Add one with "
+                  "`learntrade portfolio because`."])
+
+
+@portfolio_app.command("because")
+def portfolio_because(
+    symbol: str = typer.Argument(help="Something you own, for example TCS"),
+    why: str = typer.Argument(help="Why you own it, in quotes"),
+    wrong_if: list[str] = typer.Option(
+        [], help="What would prove you wrong, for example 'sales_growth below 20'. Repeatable. "
+                 "Percentages are whole numbers."),
+    watch_for: Optional[str] = typer.Option(None, help="Something no number shows"),
+) -> None:
+    """Write down why you own something, so you are told when the reason breaks."""
+    from learntrade.portfolio import thesis
+
+    conditions = []
+    for text in wrong_if:
+        parts = text.split()
+        if len(parts) != 3:
+            console.print(f"Write a condition as 'sales_growth below 20', not '{text}'. Measures: "
+                          + ", ".join(thesis.METRICS), style="red", markup=False)
+            raise typer.Exit(1)
+        conditions.append({"metric": parts[0], "op": parts[1], "value": parts[2]})
+    e = _portfolio_facts(lambda store, data_dir, state: thesis.add(store, data_dir, state, symbol, why,
+                                                                   conditions, watch_for))
+    console.print(f"Saved for {e['name']}.", markup=False)
+    _say([c["text"] for c in e["conditions"]], [])
+
+
+@portfolio_app.command("ask")
+def portfolio_ask(
+    question: str = typer.Argument(help="For example: 'can I sell TCS?'"),
+    using: Optional[str] = typer.Option(None, help="claude or codex (default: the one installed)"),
+    brief: bool = typer.Option(False, "--brief", help="Skip the explanations of terms"),
+) -> None:
+    """Ask about your portfolio in plain words, answered by your own Claude Code or Codex."""
+    import asyncio
+
+    from learntrade.ask import ASSISTANTS, ask, find
+    from learntrade.core.config import get_config
+
+    _setup_logging("ERROR")
+    who = using or next((a for a in ASSISTANTS if find(a)), None)
+    if who not in ASSISTANTS:
+        console.print("Install Claude Code or Codex and sign in to it first: "
+                      + ", ".join(a.website for a in ASSISTANTS.values()) if using is None else
+                      f"Unknown AI tool '{using}'. Use claude or codex.", style="red", markup=False)
+        raise typer.Exit(1)
+    a = ASSISTANTS[who]
+    console.print(f"Your question and the figures needed to answer it go to {a.maker}, under your own "
+                  f"{a.name} account.", style="dim", markup=False)
+
+    async def run() -> bool:
+        async for e in ask(question, get_config().workspace.data_dir, who,
+                           level="experienced" if brief else "beginner"):
+            if e["type"] == "doing":
+                console.print(f"  {e['text']}...", style="dim", markup=False)
+            elif e["type"] == "answer":
+                console.print()
+                console.print(e["text"].replace("**", ""), markup=False, highlight=False)
+                return True
+            elif e["type"] == "error":
+                console.print(e["message"], style="red", markup=False)
+        return False
+
+    if not asyncio.run(run()):
+        raise typer.Exit(1)
 
 
 @portfolio_app.command("refresh")

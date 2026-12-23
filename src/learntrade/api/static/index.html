@@ -65,7 +65,7 @@ a{color:var(--accent)}
 @media(max-width:640px){
   .top-in{padding:8px 12px;gap:8px}.brand{font-size:16px}.brand .ic{width:20px;height:20px}
   .nav{margin-left:0;gap:2px}.nav a{padding:6px 10px;font-size:13.5px}
-  #modePill{display:none}
+  #modePill,.nav .wide{display:none}.nav .cap{display:inline-block}.nav .cap::first-letter{text-transform:uppercase}
   .wrap{padding:14px 12px 32px}
   .d-price{text-align:left}
   .toolbar .field,.toolbar .grow{flex:1 1 100%}
@@ -101,10 +101,10 @@ textarea{min-height:92px;resize:vertical}
 .chip.bad{background:var(--bad-soft);border-color:transparent;color:var(--bad)}
 .chip.warn{background:var(--warn-soft);border-color:transparent;color:var(--warn)}
 .chip.accent{background:var(--accent-soft);border-color:transparent;color:var(--accent)}
-.act{display:inline-block;padding:3px 11px;border-radius:99px;font-size:13px;font-weight:700;background:var(--surface2);color:var(--ink2);border:1px solid var(--line)}
+.act{display:inline-block;white-space:nowrap;padding:3px 11px;border-radius:99px;font-size:13px;font-weight:700;background:var(--surface2);color:var(--ink2);border:1px solid var(--line)}
 .act.Buy,.act.Add{background:var(--good-soft);color:var(--good);border-color:transparent}
-.act.Sell,.act.Avoid{background:var(--bad-soft);color:var(--bad);border-color:transparent}
-.act.Trim,.act.Review{background:var(--warn-soft);color:var(--warn);border-color:transparent}
+.act.Sell{background:var(--bad-soft);color:var(--bad);border-color:transparent}
+.act.Trim{background:var(--warn-soft);color:var(--warn);border-color:transparent}
 .act.lg{font-size:16px;padding:5px 15px}
 .callout{display:flex;gap:10px;align-items:flex-start;border-radius:var(--radius-sm);padding:10px 13px;font-size:14px;margin:0 0 14px;background:var(--surface2);border:1px solid var(--line);color:var(--ink2)}
 .callout.warn{background:var(--warn-soft);border-color:transparent;color:var(--warn)}
@@ -171,7 +171,7 @@ td.num,th.num{text-align:right}
   .pb{flex-direction:column;align-items:stretch;gap:3px;min-width:0}.pb .t{flex:none;width:100%}.pb span{width:auto;text-align:left;font-weight:600}
   table.rt tbody tr:last-child{border-bottom:0}
   table.rt td{border:0;padding:0}
-  table.rt td.first{grid-column:1/-1}
+  table.rt td.first,table.rt td.pos2{grid-column:1/-1}
   table.rt td.rk{display:none}
   table.rt td.num{text-align:left}
   table.rt td[data-label]::before{content:attr(data-label);display:block;font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.02em;margin-bottom:1px;white-space:nowrap}
@@ -196,7 +196,7 @@ td.num,th.num{text-align:right}
 @media(max-width:820px){.hz{grid-template-columns:1fr}}
 .hzc{border:1px solid var(--line);border-radius:var(--radius);padding:14px;background:var(--surface);cursor:pointer}
 .hzc.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
-.hzsel{all:unset;box-sizing:border-box;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;width:100%}
+.hzsel{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 8px;margin-bottom:10px;width:100%}
 .hzsel:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
 .hzsel b{font-size:14px}
 .lv3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center}
@@ -205,7 +205,7 @@ td.num,th.num{text-align:right}
 .lv3 b{display:block;font-size:13.5px}
 .conf{font-size:12.5px;margin-top:9px;display:flex;gap:7px;align-items:flex-start;color:var(--muted)}
 .conf i{width:9px;height:9px;border-radius:50%;margin-top:5px;flex:none;background:var(--line2)}
-.conf.supported i{background:var(--good)}.conf.weak i{background:var(--c3)}.conf.none i{background:var(--bad)}
+.conf.supported i{background:var(--good)}.conf.weak i{background:var(--c3)}.conf.none i{background:var(--muted)}
 details.why{margin-top:8px;font-size:13px;color:var(--muted)}
 details.why summary{cursor:pointer;color:var(--accent);font-weight:600}
 details.why ul{margin:6px 0 0 18px;padding:0}
@@ -244,12 +244,40 @@ details.why ul{margin:6px 0 0 18px;padding:0}
 .bars .r{display:grid;grid-template-columns:minmax(110px,190px) 1fr 44px;gap:10px;align-items:center;margin:6px 0;font-size:14px}
 .bars .t{height:10px;border-radius:6px;background:var(--line);overflow:hidden}.bars .t i{display:block;height:100%;background:var(--accent)}
 .callgroups{display:grid;gap:10px}
-.cg{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}
-.cg .names{font-size:14px;color:var(--ink2);flex:1 1 240px}
+.cg{display:grid;gap:5px;justify-items:start}
+.cg .names{font-size:14px;color:var(--ink2)}
 .cg .names a{color:var(--ink2);text-decoration:none;border-bottom:1px dotted var(--muted);cursor:pointer}
 .idea{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:11px 0;border-top:1px solid var(--line);cursor:pointer}
 .idea:first-of-type{border-top:0}.idea:hover .sym{color:var(--accent)}
 .idea .mini{display:flex;gap:10px;flex-wrap:wrap;font-size:12.5px;color:var(--muted)}
+
+/* ── Ask ───────────────────────────────────────────────────────────────────── */
+.chat{display:grid;gap:14px;margin:0 0 16px}
+.msg{max-width:min(68ch,100%)}
+.msg.me{justify-self:end;background:var(--accent-soft);border-radius:var(--radius);padding:9px 14px;max-width:min(60ch,88%);overflow-wrap:anywhere}
+.msg.ai{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:14px 16px;overflow-wrap:anywhere}
+.msg.ai p{margin:0 0 10px}.msg.ai p:last-child{margin-bottom:0}
+.msg.ai ul,.msg.ai ol{margin:0 0 10px;padding-left:20px}.msg.ai li{margin:4px 0}
+.msg .by{font-size:12px;color:var(--muted);margin-top:10px}
+.doing{display:flex;gap:9px;align-items:center;color:var(--muted);font-size:14px}
+.doing i{width:8px;height:8px;border-radius:50%;background:var(--accent);animation:pulse 1.2s ease-in-out infinite;flex:none}
+@keyframes pulse{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.doing i{animation:none}}
+.asks{display:flex;gap:8px;flex-wrap:wrap}
+.asks button{font:inherit;font-size:14px;text-align:left;cursor:pointer;color:var(--ink2);background:var(--surface);border:1px solid var(--line2);border-radius:99px;padding:7px 14px}
+.asks button:hover{border-color:var(--accent);color:var(--accent)}
+.composer{position:sticky;bottom:12px;background:var(--surface);border:1px solid var(--line2);border-radius:var(--radius);box-shadow:0 6px 24px rgba(16,24,40,.12);padding:10px}
+.composer textarea{border:0;min-height:44px;max-height:180px;padding:6px 6px 8px;resize:none;background:none}
+.composer textarea:focus{outline:none}.composer:focus-within{border-color:var(--accent)}
+.composer .row{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.composer .seg button{padding:6px 11px;font-size:13px}
+.composer select{width:auto;padding:6px 9px;font-size:13px}
+.facts-list{margin:12px 0 0;padding-left:20px}.facts-list li{margin:6px 0}
+.formrow{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-top:12px}
+.formrow>div{flex:1 1 150px}.formrow input,.formrow select,.formrow .btn{height:44px}.formrow>.fit{flex:0 0 auto}
+.reason{padding:12px 0;border-top:1px solid var(--line)}.reason:first-child{border-top:0;padding-top:4px}
+.reason .rhead{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+input[type=number]{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line2);border-radius:var(--radius-sm);padding:9px 11px;width:100%}
 
 /* ── Progress ──────────────────────────────────────────────────────────────── */
 .prog{height:8px;border-radius:5px;background:var(--line);overflow:hidden;margin:14px 0 4px}
@@ -277,6 +305,7 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--s
 <symbol id="i-pie" viewBox="0 0 24 24"><path d="M21 12A9 9 0 1 1 12 3v9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/></symbol>
 <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v4h16v-4"/></symbol>
 <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+<symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H10l-5 4v-4H4z"/></symbol>
 <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
 <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol>
 </defs></svg>
@@ -286,7 +315,8 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--s
   <a class="brand" href="#/"><svg class="ic" aria-hidden="true"><use href="#i-chart"/></svg>LearnTrade</a>
   <nav class="nav" aria-label="Main">
     <a href="#/" id="navStocks">Stocks</a>
-    <a href="#/portfolio" id="navPf">My portfolio</a>
+    <a href="#/portfolio" id="navPf"><span class="wide">My </span><span class="cap">portfolio</span></a>
+    <a href="#/ask" id="navAsk">Ask</a>
   </nav>
   <div class="top-right">
     <span id="modePill" class="pill" hidden></span>
@@ -301,7 +331,7 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--s
   <section id="vWelcome" hidden>
     <div class="hero"><h1>Welcome to LearnTrade</h1><p>A free tool that runs on your computer. It shows where each stock stands against the market, with price zones to watch, and what you own and how it is spread. Pick a way to start; you can change your mind later.</p></div>
     <div class="grid3">
-      <div class="card opt" id="optPf" tabindex="0" role="button"><svg class="ic" aria-hidden="true"><use href="#i-pie"/></svg><h3>Analyse my portfolio</h3><p>Upload the holdings file from Zerodha, Groww or any CSV or Excel file. See value, profit, spread and a call for each holding. No setup.</p><span class="btn primary">Upload holdings</span></div>
+      <div class="card opt" id="optPf" tabindex="0" role="button"><svg class="ic" aria-hidden="true"><use href="#i-pie"/></svg><h3>Analyse my portfolio</h3><p>Upload the holdings file from Zerodha, Groww or any CSV or Excel file. See value, profit, spread and where each price sits in its own history. No setup.</p><span class="btn primary">Upload holdings</span></div>
       <div class="card opt" id="optStocks" tabindex="0" role="button"><svg class="ic" aria-hidden="true"><use href="#i-bars"/></svg><h3>Follow stocks</h3><p>Pick your market and the stocks you care about, or use a whole index. Takes a few minutes the first time.</p><span class="btn">Choose stocks</span></div>
       <div class="card opt" id="optDemo" tabindex="0" role="button"><svg class="ic" aria-hidden="true"><use href="#i-flask"/></svg><h3>Try the demo</h3><p>50 made-up stocks, so you can look around safely. About a minute, no internet needed.</p><span class="btn">Start the demo</span></div>
     </div>
@@ -365,6 +395,7 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--s
     <div id="dBody">
       <div class="d-head"><div><h1 id="dName"></h1><div class="muted small" id="dSub"></div><div class="chips" id="dChips"></div></div>
         <div class="d-price" id="dPrice"></div></div>
+      <div id="dAsk" class="asks" style="margin-bottom:12px" hidden></div>
       <div class="tabs" role="tablist" id="dTabs">
         <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
         <button role="tab" data-tab="fund" aria-selected="false">Fundamentals</button>
@@ -387,7 +418,38 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--s
         </div>
       </div>
       <div class="kpis" id="pfKpis"></div>
+      <div class="card" id="pfAskCard"><h2>Ask about it</h2><p class="card-sub">Get an answer in plain words, worked out from your own holdings.</p><div class="asks" id="pfAsks"></div></div>
       <div class="card" id="pfAlertCard" hidden><h2>Needs attention</h2><p class="card-sub">From your own limits, targets and stops.</p><ul class="small" id="pfAlerts" style="margin:8px 0 0;padding-left:18px"></ul></div>
+      <div class="card"><h2>Before you trade</h2><p class="card-sub">See what a purchase or sale would change, or what is behind a price move. The decision stays yours.</p>
+        <form id="tcForm">
+          <div class="seg" id="tcWhat" role="group" aria-label="What to check"><button type="button" data-what="buy" aria-pressed="true">Buying</button><button type="button" data-what="sell" aria-pressed="false">Selling</button><button type="button" data-what="why" aria-pressed="false">Why it moved</button></div>
+          <div class="formrow">
+            <div><label for="tcSymbol">Stock</label><input type="text" id="tcSymbol" list="tcList" autocomplete="off" placeholder="Symbol, for example TCS"><datalist id="tcList"></datalist></div>
+            <div id="tcAmountBox"><label for="tcAmount" id="tcAmountLabel">Amount in ₹</label><input type="number" id="tcAmount" min="0" step="any" inputmode="decimal"></div>
+            <div class="fit"><button class="btn primary" id="btnTc" type="submit">Check</button></div>
+          </div>
+        </form>
+        <div id="tcOut" aria-live="polite"></div>
+        <details class="why" id="tcRoomBox" hidden><summary>How much more each stock could take</summary><ul id="tcRoom"></ul></details>
+      </div>
+      <div class="card" id="pfReasonCard" hidden><h2>Why you own it</h2><p class="card-sub">Write down why you bought something and what would prove you wrong. You are told when that happens, whatever the price is doing.</p>
+        <div id="pfReasons"></div>
+        <details class="why" id="rsBox"><summary>Write down a reason</summary>
+          <form id="rsForm">
+            <div class="formrow"><div><label for="rsSymbol">Stock</label><select id="rsSymbol"></select></div></div>
+            <div style="margin-top:12px"><label for="rsWhy">Why you own it</label><textarea id="rsWhy" maxlength="1000" placeholder="For example: sales are growing fast and debt is low"></textarea></div>
+            <div class="formrow">
+              <div><label for="rsMetric">You would be wrong if</label><select id="rsMetric"></select></div>
+              <div class="fit"><label for="rsOp">Is</label><select id="rsOp"><option value="below">below</option><option value="above">above</option></select></div>
+              <div><label for="rsValue">This number</label><input type="number" id="rsValue" step="any" inputmode="decimal"></div>
+            </div>
+            <div style="margin-top:12px"><label for="rsWords">Or something no number shows (optional)</label><input type="text" id="rsWords" maxlength="500" placeholder="For example: the founder leaves"></div>
+            <div style="margin-top:12px"><button class="btn primary" type="submit">Save reason</button></div>
+          </form>
+        </details>
+      </div>
+      <div class="card" id="pfWaitCard" hidden><h2>Worth waiting for lower tax?</h2><p class="card-sub">Shares in profit that are close to counting as long term.</p><div id="pfWait"></div></div>
+      <div class="card" id="pfGhostCard" hidden><h2>You against the you who did nothing</h2><p class="card-sub" id="pfGhostSub"></p><ul class="small" id="pfGhost" style="margin:8px 0 0;padding-left:18px"></ul><ul class="small muted" id="pfGhostNotes" style="padding-left:18px"></ul></div>
       <div class="card" id="pfPerfCard" hidden><h2>Returns against the Nifty</h2><p class="card-sub" id="pfPerfSub"></p><div class="facts" id="pfPerf"></div><ul class="small muted" id="pfPerfNotes" style="padding-left:18px"></ul></div>
       <div class="grid2">
         <div class="card" id="pfTaxCard" hidden><h2>Capital gains this year</h2><p class="card-sub" id="pfTaxSub"></p><ul class="small" id="pfTax" style="margin:8px 0 0;padding-left:18px"></ul></div>
@@ -395,11 +457,11 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--s
       </div>
       <div class="card" id="pfWorthCard"><h2>Worth knowing</h2><ul class="small" id="pfWorth" style="margin:8px 0 0;padding-left:18px"></ul></div>
       <div class="grid2">
-        <div class="card" id="pfCallsCard"><h2>Hold, add, trim or sell</h2><p class="card-sub">What the zone rules say for each holding, using your position. Each rule's past record is on the stock's page.</p><div class="callgroups" id="pfCalls"></div></div>
+        <div class="card" id="pfCallsCard"><h2>Where each price sits</h2><p class="card-sub">Each holding against its own past prices. This describes, it does not tell you what to do: a buy or sell call appears only when its rule held up in testing.</p><div class="callgroups" id="pfCalls"></div></div>
         <div class="card"><h2>What you own</h2><div class="donut-wrap" id="pfDonut"></div></div>
       </div>
       <div class="card" id="pfIdeasCard"><h2>Stocks worth a look</h2><p class="card-sub" id="pfIdeasSub"></p><div id="pfIdeas"></div></div>
-      <div class="card"><h2>Holdings</h2><div class="tablewrap"><table class="rt" id="pfTable"><thead><tr><th>Holding</th><th class="num">Share</th><th class="num">Value</th><th class="num">Profit / loss</th><th class="num">12 months</th><th>Call</th></tr></thead><tbody id="pfRows"></tbody></table></div></div>
+      <div class="card"><h2>Holdings</h2><div class="tablewrap"><table class="rt" id="pfTable"><thead><tr><th>Holding</th><th class="num">Share</th><th class="num">Value</th><th class="num">Profit / loss</th><th class="num">12 months</th><th>Price position</th></tr></thead><tbody id="pfRows"></tbody></table></div></div>
       <div class="grid2">
         <div class="card" id="pfSectorCard"><h2>Stocks by sector</h2><div class="bars" id="pfSector"></div></div>
         <div class="card" id="pfSizeCard"><h2>Stocks by company size</h2><div class="bars" id="pfSize"></div><p class="small muted" id="pfConc"></p></div>
@@ -414,8 +476,31 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--s
       <div id="pfErr" class="err-card" hidden style="margin-top:12px"></div>
     </div>
   </section>
+
+  <!-- Ask -->
+  <section id="vAsk" hidden>
+    <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:14px">
+      <div><h1>Ask about your portfolio</h1><div class="muted small" id="askSub"></div></div>
+      <button class="btn sm" id="btnAskNew" hidden>Start over</button>
+    </div>
+    <div class="card" id="askSetup" hidden></div>
+    <div id="askMain" hidden>
+      <div id="askStart"></div>
+      <div class="chat" id="askChat" aria-live="polite"></div>
+      <form class="composer" id="askForm">
+        <textarea id="askText" rows="1" maxlength="2000" aria-label="Your question" placeholder="Ask anything about what you own"></textarea>
+        <div class="row">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <div class="seg" id="askLevel" role="group" aria-label="How to explain things"><button type="button" data-level="beginner">Explain terms</button><button type="button" data-level="experienced">Keep it brief</button></div>
+            <select id="askWho" aria-label="AI tool" hidden></select>
+          </div>
+          <button class="btn primary sm" id="btnAsk" type="submit">Ask</button>
+        </div>
+      </form>
+    </div>
+  </section>
 </main>
-<footer>LearnTrade runs on your own computer and your data stays with you. Signals are rules over past prices shown with how they tested; they are not personal advice. · <a href="/api/docs" style="color:inherit">For developers</a></footer>
+<footer>LearnTrade runs on your own computer and keeps your data there. Only a question on the Ask page, with the figures needed to answer it, goes to the AI tool you connect. Signals are rules over past prices shown with how they tested; they are not personal advice. · <a href="/api/docs" style="color:inherit">For developers</a></footer>
 <div id="toasts" aria-live="polite"></div>
 
 <script>
@@ -467,11 +552,12 @@ if (store.get('lt.notice', '') === 'x') $('notice').hidden = true;
 $('noticeX').onclick = () => { $('notice').hidden = true; store.set('lt.notice', 'x'); };
 
 /* ── Router ───────────────────────────────────────────────────────────────── */
-const VIEWS = ['vWelcome', 'vProgress', 'vStocks', 'vDetail', 'vPf'];
+const VIEWS = ['vWelcome', 'vProgress', 'vStocks', 'vDetail', 'vPf', 'vAsk'];
 function view(name, nav) {
   for (const v of VIEWS) $(v).hidden = v !== name;
   if (nav === 'stocks') $('navStocks').setAttribute('aria-current', 'page'); else $('navStocks').removeAttribute('aria-current');
   if (nav === 'pf') $('navPf').setAttribute('aria-current', 'page'); else $('navPf').removeAttribute('aria-current');
+  if (nav === 'ask') $('navAsk').setAttribute('aria-current', 'page'); else $('navAsk').removeAttribute('aria-current');
   window.scrollTo(0, 0);
 }
 function go(path) { if (location.hash === '#' + path) route(); else location.hash = path; }
@@ -487,6 +573,7 @@ async function route() {
     await ensureState();
     if (STATE.busy && STATE.job) return trackJob(STATE.job.id, path);
     if (path === '/portfolio') return openPf();
+    if (path === '/ask') return openAsk(opts.q);
     if (path.startsWith('/stock/')) return openStock(decodeURIComponent(path.slice(7)), opts);
     if (path === '/setup') return showWelcome();
     return openStocks();
@@ -662,6 +749,9 @@ function renderTrust(rel) {
   clear($('trustFacts')).append(...rows.map(([k, v]) => el('div', { class: 'fact' }, el('div', { class: 'k', text: k }), el('div', { class: 'v', style: 'font-size:14px', text: v }))));
 }
 
+/* A call (Buy, Add, Trim, Sell) exists only when its rule is proven; otherwise a neutral position. */
+const actBadge = (c, lg) => el('span', { class: 'act' + (lg ? ' lg' : '') + (c.action ? ' ' + c.action : ''), text: c.action || c.position });
+
 /* ── Stock detail ─────────────────────────────────────────────────────────── */
 $('btnBack').onclick = () => { if (ARRIVED) history.back(); else go('/'); };
 for (const b of $('dTabs').children) b.onclick = () => setTab(b.dataset.tab);
@@ -674,6 +764,9 @@ async function openStock(iid, opts = {}) {
   view('vDetail', 'stocks'); DETAIL = null;
   $('dName').textContent = iid.split(':')[1]; $('dSub').textContent = 'Loading… a stock outside your list can take a few seconds.';
   clear($('dChips')); clear($('dPrice'));
+  const indian = /^X(NSE|BOM):/.test(iid), sym = iid.split(':')[1];
+  $('dAsk').hidden = !indian;
+  if (indian) askButtons($('dAsk'), [`Why is ${sym} moving?`, `What should I know before buying or selling ${sym}?`]);
   for (const id of ['tOverview', 'tFund', 'tOthers']) clear($(id)).append(el('div', { class: 'skel', style: 'height:150px;margin-bottom:12px' }), el('div', { class: 'skel', style: 'height:110px' }));
   setTab('overview');
   try {
@@ -696,13 +789,13 @@ function renderDetail(d) {
   if (d.outside) chips.append(el('span', { class: 'chip', text: d.outside.would_rank ? `Would rank ${d.outside.would_rank} of ${d.outside.of} in your list` : 'Not in your list' }));
   const pr = clear($('dPrice'));
   if (d.zones) pr.append(el('div', { class: 'p', text: num(d.zones.price, 2) }));
-  if (sg) pr.append(el('div', { style: 'margin-top:6px' }, el('span', { class: 'act lg ' + sg.overall.action, text: sg.overall.action })));
+  if (sg) pr.append(el('div', { style: 'margin-top:6px' }, actBadge(sg.overall, true)));
   renderOverview(d); renderFundTab(d); renderOthersTab(d); setTab('overview');
 }
 function fact(k, v, cls) { return el('div', { class: 'fact' }, el('div', { class: 'k', text: k }), el('div', { class: 'v ' + (cls || ''), text: v })); }
 function renderOverview(d) {
   const box = clear($('tOverview')), sg = d.signals, ps = d.price_summary || {};
-  if (sg) box.append(el('div', { class: 'callout' }, icon('info'), el('div', {}, el('b', { text: sg.overall.action + '. ' }), sg.overall.reason + (sg.held ? ' You own this stock, so the call takes your position into account.' : ''))));
+  if (sg) box.append(el('div', { class: 'callout' }, icon('info'), el('div', {}, el('b', { text: (sg.overall.action || sg.overall.position) + '. ' }), sg.overall.reason + (sg.overall.action_withheld ? ' No buy or sell call is shown, because the rule behind it is not proven.' : ''))));
   if (d.gate_note) box.append(el('div', { class: 'callout' + (d.unfamiliar && d.unfamiliar.length ? ' warn' : '') }, icon('info'), el('span', { text: d.gate_note })));
   const chartCard = el('div', { class: 'card' }, el('h2', { text: 'Price and zones' }),
     el('p', { class: 'card-sub', text: sg ? 'The shaded bands are the buy zone (green) and sell zone (amber) for the time frame you pick below; the dashed line is the stop level.' : 'Price over the last six months.' }),
@@ -714,13 +807,13 @@ function renderOverview(d) {
       const conf = c.confidence;
       const pick = () => { CHART_H = h; for (const b of hz.children) { b.classList.toggle('sel', b.dataset.h === h); b.querySelector('.hzsel').setAttribute('aria-pressed', String(b.dataset.h === h)); } drawChart(); };
       hz.append(el('div', { class: 'hzc' + (h === CHART_H ? ' sel' : ''), 'data-h': h, onclick: e => { if (!e.target.closest('details')) pick(); } },
-        el('button', { class: 'hzsel', 'aria-pressed': String(h === CHART_H), 'aria-label': `${c.label}: ${c.action}. Show these zones on the chart`, onclick: e => { e.stopPropagation(); pick(); } }, el('b', { text: c.label }), el('span', { class: 'act ' + c.action, text: c.action })),
-        el('div', { class: 'lv3' }, el('div', { class: 'b' }, 'Buy', el('b', { text: `${lv(c.buy[0])}–${lv(c.buy[1])}` })), el('div', { class: 's' }, 'Sell', el('b', { text: `${lv(c.sell[0])}–${lv(c.sell[1])}` })), el('div', { class: 'x' }, 'Stop', el('b', { text: lv(c.stop) }))),
-        el('div', { class: 'conf ' + conf.level }, el('i'), el('span', { text: conf.level === 'na' ? (c.meaning || '') : `${conf.text}${conf.summary ? '. ' + conf.summary : ''}` })),
+        el('button', { class: 'hzsel', 'aria-pressed': String(h === CHART_H), 'aria-label': `${c.label}: ${c.action || c.position}. Show these zones on the chart`, onclick: e => { e.stopPropagation(); pick(); } }, el('b', { text: c.label }), actBadge(c)),
+        el('div', { class: 'lv3' }, el('div', { class: 'b' }, 'Buy zone', el('b', { text: `${lv(c.buy[0])}–${lv(c.buy[1])}` })), el('div', { class: 's' }, 'Sell zone', el('b', { text: `${lv(c.sell[0])}–${lv(c.sell[1])}` })), el('div', { class: 'x' }, 'Stop', el('b', { text: lv(c.stop) }))),
+        el('div', { class: 'conf ' + conf.level }, el('i'), el('span', { text: conf.level === 'na' ? c.meaning : `${c.meaning} ${conf.text}${c.action_withheld ? ', so no call is shown' : ''}. ${conf.summary || ''}` })),
         el('details', { class: 'why' }, el('summary', { text: 'Why' }), el('ul', {}, c.reasons.map(r => el('li', { text: r }))))));
     }
     box.append(el('div', { class: 'card' }, el('h2', { text: 'Buy and sell zones' }),
-      el('p', { class: 'card-sub', text: 'Tap a time frame to draw it on the chart. Each shows how that rule did when tested on past prices.' }), hz,
+      el('p', { class: 'card-sub', text: 'Tap a time frame to draw it on the chart. The zones are levels to watch. A buy or sell call appears only when its rule held up on past prices.' }), hz,
       el('p', { class: 'tiny muted', style: 'margin-top:10px', text: (d.zone_stats ? `Rules tested on ${d.zone_stats.stocks} stocks, ${String(d.zone_stats.data_from).slice(0, 4)}–${String(d.zone_stats.data_through).slice(0, 4)}. ` : 'The rules have not been tested on past data yet. ') + sg.disclaimer })));
   }
   const facts = [];
@@ -896,11 +989,16 @@ async function openPf() {
       el('td', { class: 'num', 'data-label': 'Value' }, money(h.value)),
       el('td', { class: 'num ' + (h.pnl_pct == null ? '' : h.pnl_pct >= 0 ? 'pos' : 'neg'), 'data-label': 'Profit / loss' }, h.pnl_pct == null ? '—' : pct(h.pnl_pct)),
       el('td', { class: 'num', 'data-label': '12 months' }, h.return_1y == null ? '—' : pct(h.return_1y)),
-      el('td', { 'data-label': 'Call' }, h.signals ? el('span', { class: 'act ' + h.signals.overall.action, text: h.signals.overall.action }) : el('span', { class: 'muted', text: '—' })));
+      el('td', { class: 'pos2', 'data-label': 'Price position' }, h.signals ? actBadge(h.signals.overall) : el('span', { class: 'muted', text: '—' })));
     body.append(tr);
   }
   renderPfCalls(d);
   renderPfManage();
+  const first = d.holdings.find(h => h.kind === 'stock' && h.id);
+  askButtons($('pfAsks'), ['What can I add?', ...(first ? [`Why is ${first.name} moving?`, `Can I sell ${first.name}?`] : []), 'What are my biggest risks?']);
+  clear($('tcList')).append(...d.holdings.filter(h => h.id).map(h => el('option', { value: h.id.split(':')[1], text: h.name })));
+  clear($('tcOut'));
+  renderInsights();
   clear($('pfNotes')).append(...d.notes.map(x => el('li', { text: x })));
 }
 async function renderPfManage() {
@@ -940,10 +1038,9 @@ function renderPfCalls(d) {
   const t = d.trade || {}, sm = t.summary || {}, box = clear($('pfCalls'));
   $('pfCallsCard').hidden = !Object.keys(sm).length;
   const byName = {}; for (const h of d.holdings) byName[h.name] = h;
-  for (const act of ['Sell', 'Trim', 'Review', 'Add', 'Hold']) {
-    if (!sm[act]) continue;
-    box.append(el('div', { class: 'cg' }, el('span', { class: 'act ' + act, text: `${act} · ${sm[act].length}` }),
-      el('div', { class: 'names' }, sm[act].flatMap((n, i) => { const h = byName[n], ok = h && h.id && h.id.startsWith('X');
+  for (const [act, names] of Object.entries(sm)) {
+    box.append(el('div', { class: 'cg' }, el('span', { class: 'act' + (/^\w+$/.test(act) ? ' ' + act : ''), text: `${act} · ${names.length}` }),
+      el('div', { class: 'names' }, names.flatMap((n, i) => { const h = byName[n], ok = h && h.id && h.id.startsWith('X');
         return [i ? ', ' : '', ok ? el('a', { onclick: () => go('/stock/' + encodeURIComponent(h.id)), tabindex: '0', onkeydown: e => { if (e.key === 'Enter') go('/stock/' + encodeURIComponent(h.id)); }, text: n }) : n]; }))));
   }
   const id = t.ideas, ib = clear($('pfIdeas'));
@@ -963,6 +1060,170 @@ function renderPfCalls(d) {
   block('Cheap and sound for the long term', id.cheap_and_sound, id.cheap_total, id.cheap_record);
   $('pfIdeasSub').textContent = `From ${id.scanned} ${id.market} stocks as of ${id.as_of}. Places to start looking, with the rule's past record beside each. Stocks you own are left out.`;
 }
+
+/* ── Before you trade ─────────────────────────────────────────────────────── */
+let TC = 'buy';
+const askButtons = (box, qs) => clear(box).append(...qs.map(q => el('button', { type: 'button', onclick: () => go('/ask?q=' + encodeURIComponent(q)), text: q })));
+const items = (id, texts) => clear($(id)).append(...texts.map(x => el('li', { text: x })));
+for (const b of $('tcWhat').querySelectorAll('button')) b.onclick = () => {
+  TC = b.dataset.what; for (const o of $('tcWhat').querySelectorAll('button')) o.setAttribute('aria-pressed', String(o === b));
+  $('tcAmountBox').hidden = TC === 'why'; $('tcAmount').value = '';
+  $('tcAmountLabel').textContent = TC === 'sell' ? 'How many (blank = all)' : 'Amount in ₹'; clear($('tcOut'));
+};
+$('tcForm').onsubmit = async e => {
+  e.preventDefault();
+  const out = clear($('tcOut')), symbol = $('tcSymbol').value.trim(), n = parseFloat($('tcAmount').value);
+  const say = t => clear(out).append(el('div', { class: 'callout', style: 'margin:12px 0 0' }, icon('info'), el('span', { text: t })));
+  if (!symbol) return say('Type a stock symbol first.');
+  if (TC === 'buy' && !(n > 0)) return say('Type how many rupees you would put in.');
+  $('btnTc').disabled = true; out.append(el('div', { class: 'doing', style: 'margin-top:12px' }, el('i'), TC === 'why' ? 'Taking the move apart and looking for news' : 'Working it out'));
+  try {
+    const d = await post('/portfolio/check', { what: TC, symbol, amount: TC === 'buy' ? n : null, quantity: TC === 'sell' && n > 0 ? n : null });
+    clear(out).append(el('ul', { class: 'facts-list' }, d.facts.map(f => el('li', { text: f }))));
+    if (d.events && d.events.length) out.append(el('b', { class: 'small', text: 'In the same weeks' }), el('ul', { class: 'facts-list small' }, d.events.map(x => el('li', { text: `${x.date}: ${x.event}` }))));
+    if (d.headlines && d.headlines.length) out.append(el('b', { class: 'small', text: 'Headlines (possible causes, not proof)' }), el('ul', { class: 'facts-list small' }, d.headlines.slice(0, 6).map(x => el('li', { text: `${x.date}: ${x.title}` }))));
+    out.append(el('p', { class: 'small muted', style: 'margin:10px 0 0', text: d.notes.join(' ') }));
+  } catch (err) { say(err.message); } finally { $('btnTc').disabled = false; }
+};
+async function renderInsights() {
+  for (const c of ['pfReasonCard', 'pfWaitCard', 'pfGhostCard', 'tcRoomBox']) $(c).hidden = true;
+  let d; try { d = await api('/portfolio/insights'); } catch (e) { toast(e.message); return; }
+  $('tcRoomBox').hidden = !d.room.stocks.length;
+  items('tcRoom', d.room.stocks.map(x => x.room == null ? `${x.name}: no limit applies.` : x.room > 0 ? `${x.name}: about ${money(x.room)} more before ${x.held_back_by}.` : `${x.name}: none, it is at ${x.held_back_by}.`).concat(d.room.notes));
+  renderReasons(d.reasons);
+  const w = d.waiting, wb = clear($('pfWait'));
+  $('pfWaitCard').hidden = false;
+  if (w.lots.length) wb.append(el('ul', { class: 'facts-list small' }, w.lots.slice(0, 6).map(x => {
+    const f = x.past_falls_bigger_than_that, odds = f && x.days_to_wait > 0 ? ` In the past year it fell by more than that in ${Math.round(f.share_of_periods * 100)}% of stretches this long.` : '';
+    return el('li', {}, el('b', { text: `${x.name}, ${num(x.quantity, x.quantity % 1 ? 2 : 0)} bought ${x.bought}. ` }),
+      `Waiting ${x.days_to_wait} days saves about ${money(x.saved_by_waiting)} in tax. That is lost if the price falls more than ${(x.break_even_fall * 100).toFixed(1)}%, to ${lv(x.break_even_price)}.${odds}`); })));
+  wb.append(el('p', { class: 'small muted', style: 'margin:8px 0 0', text: w.notes.join(' ') }));
+  const g = d.ghost; $('pfGhostCard').hidden = false;
+  $('pfGhostSub').textContent = g.available ? `Every share you sold since ${g.since}, kept alive and priced on ${g.as_of}.` : g.reason;
+  items('pfGhost', g.available ? g.habits.map(h => h.sentence + (h.few ? ' Too few to call it a habit yet.' : '')) : []);
+  items('pfGhostNotes', g.available ? g.notes : []);
+}
+function renderReasons(r) {
+  $('pfReasonCard').hidden = false;
+  const box = clear($('pfReasons')), tone = { broken: 'bad', holds: 'good' };
+  const label = { broken: 'No longer holds', holds: 'Still holds', 'your own judgement': 'Only you can judge', 'not measurable yet': 'Waiting for figures' };
+  const answer = async (e, holds) => { try { await post('/portfolio/reasons/' + encodeURIComponent(e.id), { holds }); toast(holds ? 'Noted. You will be asked again in three months.' : 'Closed. It stays on file.'); renderInsights(); } catch (x) { toast(x.message); } };
+  for (const e of r.theses) box.append(el('div', { class: 'reason' },
+    el('div', { class: 'rhead' }, el('b', { text: e.name }), el('span', { class: 'chip ' + (tone[e.status] || ''), text: label[e.status] || e.status })),
+    el('div', { text: e.why }),
+    e.conditions.length ? el('ul', { class: 'facts-list small' }, e.conditions.map(c => el('li', { text: c.text }))) : null,
+    e.in_words ? el('div', { class: 'small muted', text: 'Watch for: ' + e.in_words }) : null,
+    el('div', { style: 'display:flex;gap:8px;margin-top:8px' }, el('button', { class: 'btn sm', type: 'button', onclick: () => answer(e, true) }, 'Still true'), el('button', { class: 'btn sm', type: 'button', onclick: () => answer(e, false) }, 'No longer true'))));
+  if (!r.theses.length) box.append(el('p', { class: 'small muted', style: 'margin:0', text: 'Nothing written down yet.' }));
+  clear($('rsSymbol')).append(...r.stocks_without_one.map(x => el('option', { value: x.id, text: x.name })));
+  clear($('rsMetric')).append(el('option', { value: '', text: 'No number' }), ...r.metrics.map(m => el('option', { value: m.metric, text: m.label + (m.unit === '%' ? ' (%)' : m.unit === '₹' ? ' (₹)' : '') })));
+  $('rsBox').hidden = !r.stocks_without_one.length;
+}
+$('rsForm').onsubmit = async e => {
+  e.preventDefault();
+  const why = $('rsWhy').value.trim(), metric = $('rsMetric').value, value = parseFloat($('rsValue').value);
+  if (!why) return toast('Write why you own it first.');
+  if (metric && Number.isNaN(value)) return toast('Type the number that would prove you wrong.');
+  try {
+    await post('/portfolio/reasons', { symbol: $('rsSymbol').value, why, breaks_if: metric ? [{ metric, op: $('rsOp').value, value }] : [], in_words: $('rsWords').value.trim() || null });
+    e.target.reset(); $('rsBox').open = false; toast('Saved.'); renderInsights();
+  } catch (x) { toast(x.message); }
+};
+
+/* ── Ask ──────────────────────────────────────────────────────────────────── */
+let ASK = null, CHAT = [], ASKING = null, ASK_LEVEL = store.get('lt.level', 'beginner');
+/* Answers are drawn as text nodes: **bold**, bullets and paragraphs only, never as HTML. */
+function rich(text) {
+  const inline = t => t.split(/(\*\*[^*]+\*\*)/).filter(Boolean).map(x => /^\*\*[^*]+\*\*$/.test(x) ? el('b', { text: x.slice(2, -2) }) : x.replace(/`/g, ''));
+  const out = []; let list = null, para = null;
+  for (const raw of text.split('\n')) {
+    const line = raw.trim(), b = line.match(/^[-*•]\s+(.*)/), n = line.match(/^\d+[.)]\s+(.*)/);
+    if (!line || /^-{3,}$/.test(line)) { para = null; if (!line) continue; list = null; continue; }
+    if (b || n) { const tag = b ? 'UL' : 'OL'; if (!list || list.tagName !== tag) { list = el(tag.toLowerCase()); out.push(list); } list.append(el('li', {}, inline((b || n)[1]))); para = null; continue; }
+    list = null; const t = line.replace(/^#+\s*/, '');
+    if (para) para.append(el('br'), ...inline(t)); else { para = el('p', {}, inline(t)); out.push(para); }
+  }
+  return out;
+}
+const assistant = () => { const on = ASK.assistants.filter(a => a.installed), want = store.get('lt.askWho', ''); return on.find(a => a.id === want) || on[0]; };
+async function openAsk(question) {
+  view('vAsk', 'ask'); $('askSetup').hidden = true; $('askMain').hidden = true; $('btnAskNew').hidden = true;
+  try { ASK = await api('/ask'); } catch (e) { toast(e.message); return; }
+  const card = clear($('askSetup')), who = assistant();
+  $('askSub').textContent = who ? `Answered by ${who.name} from your own holdings.` : 'Answered by the AI tool you already use.';
+  if (!ASK.holdings) { card.hidden = false; card.append(el('h2', { text: 'Add your holdings first' }), el('p', { class: 'card-sub', text: 'Then you can ask what you could add, why a stock is moving, or what selling would cost.' }), el('button', { class: 'btn primary', onclick: () => go('/portfolio') }, 'Add holdings')); return; }
+  if (!who) {
+    card.hidden = false;
+    card.append(el('h2', { text: 'Connect an AI tool' }), el('p', { class: 'card-sub', text: 'LearnTrade has no AI of its own. It works with a tool you sign in to yourself, so there is no key to paste here.' }),
+      el('ol', { class: 'facts-list' }, el('li', {}, 'Install one: ', ASK.assistants.flatMap((a, i) => [i ? ' or ' : '', el('a', { href: a.website, target: '_blank', rel: 'noopener', text: `${a.name} (${a.maker})` })])),
+        el('li', { text: 'Open a terminal and sign in: ' + ASK.assistants.map(a => `type ${a.sign_in} for ${a.name}`).join(', or ') + '.' }), el('li', { text: 'Come back and press the button below.' })),
+      el('button', { class: 'btn primary', style: 'margin-top:12px', onclick: () => openAsk(question) }, 'Check again'));
+    return;
+  }
+  if (store.get('lt.askOk.' + who.id, '') !== 'yes') {
+    card.hidden = false;
+    card.append(el('h2', { text: `Ask with ${who.name}` }), el('p', { style: 'margin:8px 0', text: `To answer, your question and the holdings, values and tax figures needed for it are sent to ${who.maker}, under your own ${who.name} account. It counts towards your plan there.` }),
+      el('p', { style: 'margin:0 0 14px', text: 'It can only look things up. It cannot trade, change your portfolio, open your files or browse the web. Answers can be wrong, so check anything important.' }),
+      el('button', { class: 'btn primary', onclick: () => { store.set('lt.askOk.' + who.id, 'yes'); openAsk(question); } }, 'Turn on Ask'));
+    return;
+  }
+  $('askMain').hidden = false;
+  const on = ASK.assistants.filter(a => a.installed);
+  $('askWho').hidden = on.length < 2; clear($('askWho')).append(...on.map(a => el('option', { value: a.id, text: a.name }))); $('askWho').value = who.id;
+  if (question) { $('askText').value = question; history.replaceState(null, '', '#/ask'); }
+  drawAsk(); $('askText').focus();
+}
+$('askWho').onchange = () => { store.set('lt.askWho', $('askWho').value); openAsk($('askText').value); };
+for (const b of $('askLevel').querySelectorAll('button')) b.onclick = () => { ASK_LEVEL = b.dataset.level; store.set('lt.level', ASK_LEVEL); drawLevel(); };
+function drawLevel() { for (const b of $('askLevel').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.level === ASK_LEVEL)); }
+function drawAsk() {
+  drawLevel(); $('btnAskNew').hidden = !CHAT.length; $('btnAsk').textContent = ASKING ? 'Stop' : 'Ask';
+  const start = clear($('askStart')), ex = ASK.example[0];
+  if (!CHAT.length) {
+    start.append(el('p', { class: 'muted', style: 'margin:0 0 10px', text: 'Try one of these, or type your own.' }), el('div', { class: 'asks', style: 'margin-bottom:18px' },
+      ['What can I add?', ...(ex ? [`Why is ${ex} moving?`, `Can I sell ${ex}?`] : []), 'What are my biggest risks?', 'Explain my portfolio like I am new to this', 'What has my trading cost me?'].map(q => el('button', { type: 'button', onclick: () => sendAsk(q), text: q }))));
+  }
+  clear($('askChat')).append(...CHAT.map((m, i) => {
+    if (m.role === 'user') return el('div', { class: 'msg me', text: m.text });
+    if (m.error) return el('div', { class: 'msg err-card' }, el('span', { text: m.error }), el('button', { class: 'btn sm', type: 'button', onclick: () => { const q = CHAT[i - 1].text; CHAT = CHAT.slice(0, i - 1); sendAsk(q); } }, 'Try again'));
+    const last = i === CHAT.length - 1, busy = last && ASKING;
+    return el('div', { class: 'msg ai' }, rich(m.text.replace(/\n?\**Next:[^\n]*$/, '')), busy ? el('div', { class: 'doing' }, el('i'), m.doing || 'Thinking') : null,
+      !busy && m.stopped ? el('div', { class: 'by', text: 'Stopped.' }) : null,
+      !busy && last && m.next && m.next.length ? el('div', { class: 'asks', style: 'margin-top:12px' }, m.next.map(q => el('button', { type: 'button', onclick: () => sendAsk(q), text: q }))) : null);
+  }));
+}
+async function sendAsk(q) {
+  q = (q || '').trim(); if (!q || ASKING) return;
+  const past = CHAT.filter((m, i) => m.text && !m.error && !(CHAT[i + 1] || {}).error).map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', text: m.text })).slice(-8);
+  const a = { role: 'assistant', text: '', doing: 'Starting' };
+  CHAT.push({ role: 'user', text: q }, a); $('askText').value = ''; fitAsk();
+  const ctl = ASKING = new AbortController(); drawAsk();
+  const near = () => innerHeight + scrollY > document.body.scrollHeight - 160, down = () => scrollTo(0, document.body.scrollHeight); down();
+  const take = ev => {
+    if (ev.type === 'doing') { a.text = ''; a.doing = ev.text; } else if (ev.type === 'text') { a.text += ev.text; a.doing = 'Writing'; }
+    else if (ev.type === 'answer') { a.text = ev.text; a.next = ev.follow_ups; a.done = true; } else if (ev.type === 'error') { a.error = ev.message; a.done = true; }
+  };
+  try {
+    const r = await fetch('/api/app/ask', { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: q, assistant: assistant().id, level: ASK_LEVEL, history: past }) });
+    if (!r.ok) { const b = await r.json().catch(() => null); throw new Error(b && typeof b.detail === 'string' ? b.detail : 'Something went wrong (' + r.status + ')'); }
+    const read = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+    for (;;) {
+      const { value, done } = await read.read(); if (done) break;
+      buf += dec.decode(value, { stream: true }); const lines = buf.split('\n'); buf = lines.pop();
+      const stay = near(); for (const l of lines) if (l) take(JSON.parse(l)); drawAsk(); if (stay) down();
+    }
+    if (!a.done) a.error = 'The answer was cut off. Try again.';
+  } catch (e) {
+    if (ctl.signal.aborted) a.stopped = true; else a.error = e.message === 'Failed to fetch' ? 'Cannot reach LearnTrade. Is it still running?' : e.message;
+  }
+  if (ASKING === ctl) ASKING = null;
+  if (CHAT.includes(a)) drawAsk();
+}
+const fitAsk = () => { const t = $('askText'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 180) + 'px'; };
+$('askText').oninput = fitAsk;
+$('askText').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!ASKING) sendAsk($('askText').value); } };
+$('askForm').onsubmit = e => { e.preventDefault(); if (ASKING) ASKING.abort(); else sendAsk($('askText').value); };
+$('btnAskNew').onclick = () => { if (ASKING) ASKING.abort(); ASKING = null; CHAT = []; drawAsk(); $('askText').focus(); };
 
 route();
 </script>

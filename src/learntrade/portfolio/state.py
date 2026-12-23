@@ -28,6 +28,15 @@ UTC = UTC
 NIFTY50, NIFTY500 = "XNSE:NIFTY50", "XNSE:NIFTY500"
 
 
+def rupees(v: float) -> str:
+    """Rupees with Indian digit grouping: 1234567 -> ₹12,34,567."""
+    s = str(abs(round(v)))
+    head, tail = s[:-3], s[-3:]
+    while len(head) > 2:
+        tail, head = head[-2:] + "," + tail, head[:-2]
+    return ("-" if round(v) < 0 else "") + "₹" + (head + "," if head else "") + tail
+
+
 @dataclass
 class Series:
     days: list[date]
@@ -158,6 +167,61 @@ def load_state(store: Any, data_dir: Any, now: datetime | None = None,
         state.reconciliation = reconcile(state.rows(), state)
     state.notes += policy.problems
     return state
+
+
+def attach(store: Any, data_dir: Any, state: State, symbol: str, download: bool = False) -> str:
+    """
+    The instrument id for what someone typed ('TCS', 'XNSE:TCS', part of a holding's name), with
+    its description and prices loaded into ``state`` even when it is not held.
+
+    Only stored data is used unless ``download`` is set; then the symbol (nothing else) is looked
+    up with the free price source and about a year of prices is saved.
+    """
+    from learntrade.portfolio.journal import find_instrument
+
+    text = symbol.strip()
+    if not text:
+        raise ValueError("Give a symbol, for example TCS.")
+    try:
+        iid = find_instrument(text, state.holdings)
+    except ValueError as exc:
+        if not download or "more than one" in str(exc):
+            raise
+        iid = ""
+    if iid in state.info and (iid in state.prices or any(r.get("id") == iid for r in state.rows())):
+        return iid
+
+    since = state.now - timedelta(days=420)
+    found = closes(store, [iid], since, state.now) if iid else {}
+    if not found and download:
+        from learntrade.portfolio.book import fetch_prices
+        from learntrade.portfolio.importer import RawHolding
+        from learntrade.portfolio.resolve import resolve
+
+        resolver = Resolver(portfolio_dir(data_dir) / "cache")
+        bare = text.split(":")[-1].upper()
+        tries = [RawHolding("", 0, name=text)] if " " in bare else [
+            RawHolding("", 0, symbol=bare), RawHolding("", 0, name=text)]
+        hit = next((h for raw in tries for h in resolve([raw], resolver) if h.id), None)
+        if hit is None:
+            raise ValueError(f"'{text}' was not found on NSE or BSE. Check the symbol.")
+        iid = hit.id
+        fetch_prices(store, [hit])
+        state.info.setdefault(iid, {"name": hit.name, "kind": hit.kind, "sector": hit.sector,
+                                    "asset_class": hit.asset_class, "category": hit.category})
+        found = closes(store, [iid], since, state.now)
+    if not found and iid not in state.prices:
+        raise ValueError(f"No prices are stored for {iid or text}. Check the symbol, or allow a "
+                         "download so its prices can be fetched.")
+    state.prices.update(found)
+    if iid not in state.info:
+        name = (store.instrument_meta([iid]).get(iid) or {})
+        company = is_company(name.get("type"), iid, name.get("name"))
+        state.info[iid] = {
+            "name": name.get("name") or iid.split(":", 1)[1], "sector": None, "category": None,
+            "kind": "stock" if company else "etf",
+            "asset_class": "Indian stocks" if company else etf_class(name.get("name") or iid)}
+    return iid
 
 
 @contextmanager

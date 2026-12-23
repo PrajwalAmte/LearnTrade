@@ -323,7 +323,7 @@ def _profiles(ids: list[str], market: str, company: dict[str, bool] | None = Non
 
 def _trade_view(iid: Any, company: bool, profile: dict | None, position: dict | None = None,
                 fetch_analysts: bool = True) -> dict[str, Any]:
-    """Zones, buy/hold/sell calls and what outside sources say for one instrument. Never raises."""
+    """Zones, price position (and any proven call) and what outside sources say for one instrument. Never raises."""
     from learntrade.data.analyst import broker_calls, fetch_consensus, summarise_calls
     from learntrade.quant import zone_backtest
     from learntrade.quant.signals import build_signals
@@ -606,13 +606,14 @@ def portfolio_manage(new_cash: float = 0.0) -> dict[str, Any]:
 
 
 def _portfolio_trade(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """Hold / add / trim / sell calls for each holding, plus buy ideas from the market. Never raises."""
+    """Where each holding's price sits, with a call only if its rule is proven, plus places to look in
+    the market. Never raises."""
     from learntrade.core.types import InstrumentId
     from learntrade.data.analyst import fetch_consensus
     from learntrade.data.providers.yahoo import YahooProvider
     from learntrade.quant import zone_backtest
     from learntrade.quant.screener import ideas
-    from learntrade.quant.signals import build_signals
+    from learntrade.quant.signals import build_signals, group_by_call
     from learntrade.quant.zones import clean_bars, zones_now
 
     cfg = _cfg()
@@ -654,14 +655,13 @@ def _portfolio_trade(rows: list[dict[str, Any]]) -> dict[str, Any]:
                                 {"weight": r.get("weight"), "pnl_pct": r.get("pnl_pct")}, cons)
             if sig:
                 r["signals"] = {"overall": sig["overall"], "price": sig["price"], "trend": sig["trend"],
-                                "horizons": {h: {"action": c["action"], "levels": c["levels"],
+                                "horizons": {h: {"action": c["action"], "position": c["position"],
+                                                 "action_withheld": c["action_withheld"],
+                                                 "levels": c["levels"],
                                                  "confidence": c["confidence"]["level"],
                                                  "reasons": c["reasons"]} for h, c in sig["horizons"].items()}}
-        summary: dict[str, list[str]] = {}
-        for r in rows:
-            if r.get("signals"):
-                summary.setdefault(r["signals"]["overall"]["action"], []).append(r["name"])
-        result["summary"] = summary
+        result["summary"] = group_by_call(
+            [(r["name"], r["signals"]["overall"]) for r in rows if r.get("signals")])
         held_ids = set(ids)
         stock_mics = [m for m in mics]
         if stock_mics:

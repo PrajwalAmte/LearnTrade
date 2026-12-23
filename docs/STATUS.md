@@ -45,7 +45,7 @@ Last reviewed against the code on 2026-11-20 (updated after fundamentals).
 | Market-wide model | The model learns from a broad index of the market (Nifty 500, S&P 500) separate from your own list; your list, portfolio and any single stock are scored with features normalised against the whole market. Markets without a built-in index learn from the user's list | Unit tests; live run on the Nifty 500 |
 | Factor profile | Percentiles against the market for trend, value, quality, growth, risk and size, shown for every stock (and trend and risk for funds/ETFs); measured, never gated | Unit tests; live run |
 | Fund matching | Funds are matched by ISIN, else by name with category words (large/mid/small/flexi/index/gold...) and Direct/Regular required to agree; ambiguous matches are reported as not found | Unit tests (including the Midcap vs Large and Midcap case) |
-| Buy and sell zones | Short term, swing and long term zones with stop levels from price history only (ATR-scaled); buy/hold/add/trim/sell calls that use trend, quality/value percentiles and the user's position; each call carries the tested track record of its rule | Unit tests; live run on the Nifty 500 |
+| Buy and sell zones | Short term, swing and long term zones with stop levels from price history only (ATR-scaled); a neutral position for each ("Near the top of its range"); a buy/add/trim/sell call, which also uses trend, quality/value percentiles and the user's position, is shown only when its rule is "supported" in the zone test | Unit tests; live run on the Nifty 500 |
 | Zone track record (`learntrade zones test`) | Every rule tested on past data against the market index and the same-day average stock, with overlap-corrected t-stat and a two-halves consistency check; saved per market and refreshed by Update data | Unit tests; live run (result below) |
 | Outside opinion | Analyst consensus (Yahoo analysis page, cached a day, may be unavailable); broker calls parsed from headlines (Google News search plus the existing feed), only headlines naming the company | Unit tests; live run |
 | Stocks worth a look | Market-wide scan for pullbacks in an uptrend and cheap-and-sound long-term names currently in a buy zone, excluding holdings, with each rule's record | Unit tests; live run |
@@ -59,6 +59,11 @@ Last reviewed against the code on 2026-11-20 (updated after fundamentals).
 | Portfolio snapshots and trade ledger | Every import or sync writes a dated snapshot (`portfolio_history` MCP tool); trades from Console tradebooks and Kite syncs are kept once each. Tradebook parsing follows Zerodha's column names and is tested with made-up files, not yet with a real export |
 | Returns (XIRR, Nifty comparison), capital-gains estimate | Unit tests; tried on real Yahoo prices with a made-up tradebook. Demergers are not handled; tax rules are a simplification (no charges, surcharge or carried-forward losses) |
 | Policy checks, rebalance calculation, decision journal | Unit tests; checks and rebalance tried on a real synced portfolio |
+| Before you trade (`check_buy`, `check_sell`, `room_to_add`, `price_of_waiting`) | Size, overlap from a year of daily moves, limits, first-in-first-out tax and charges, and the break-even fall for waiting. Unit tests with known answers; buying, selling and room tried on a real portfolio, waiting only with made-up trades. The broker's fixed depository charge and fund exit loads are not included |
+| Past habits (`ghost_portfolio`) | Every sold share revalued today against the Nifty 50. Unit tests with known answers and made-up trades; not yet run on a real tradebook. Taxes, charges and dividends are left out of the totals |
+| Reasons for owning (`theses`) | Conditions on published figures, valuation, price or return against the Nifty; broken ones join the daily checks. Unit tests; tried on a made-up portfolio |
+| Why it moved (`explain_move`) | Market part from the stock's past sensitivity to the Nifty 50, own part against its usual wobble, events and headlines. Unit tests; tried on a real portfolio. A company that shares its name with another can still pick up a wrong headline |
+| Ask (page, `portfolio ask`) | Runs the user's own Claude Code or Codex with LearnTrade's question tools only (`learntrade mcp --ask-only`), in an empty folder, with its own file, command and web tools off. Claude Code: tried live on a made-up portfolio. **Codex: written from its documentation and tested with a stand-in program only, never against a real install** |
 | GDELT news source | Written, unit-tested only; never run live |
 | LLM evidence extraction (`news extract`) | Written and cached; tested with fake model responses only, never against a real model |
 | LLM research (`analyze` when the LLM is switched on) | Orchestrator, fact sheet, roles; tested with fakes only |
@@ -154,7 +159,8 @@ days, compared with the average stock on the same day.
 | Long term, in the buy zone | 12,332 | 51% vs 51% | +0.48% | none (t 0.04) |
 | Long term, in the sell zone | 9,294 | 49% vs 49% | -0.19% | none (t -0.02) |
 
-**No rule showed an edge**, so every call is labelled "Not backed by past testing". The zones
+**No rule showed an edge**, so no buy, add, trim or sell call is shown (since 2026-12-23); the page and
+the MCP tools say where the price sits instead. The zones
 are still useful as levels to watch and as a disciplined way to set entry and stop prices, but
 they have not been shown to improve returns on this data. A longer history (the test uses what is
 stored; setup now downloads 5 years) and re-testing as data accumulates are what could change it.

@@ -15,7 +15,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from learntrade.core.types import InstrumentId
-from learntrade.portfolio import journal
+from learntrade.portfolio import journal, thesis
 from learntrade.portfolio.book import portfolio_dir
 from learntrade.portfolio.state import State
 from learntrade.portfolio.tax import (
@@ -129,6 +129,7 @@ def checks(store: Any, data_dir: Any, state: State, remember: bool = False) -> d
     """What needs attention today. ``remember`` records what was shown, so the next call can
     mark which items are new."""
     p = state.policy
+    whose = "your" if p.set_by_user else "the built-in"
     items: list[dict[str, Any]] = []
 
     def add(level: str, rule: str, name: str, message: str) -> None:
@@ -148,11 +149,11 @@ def checks(store: Any, data_dir: Any, state: State, remember: bool = False) -> d
     for r in _priced(state):
         if r["kind"] == "stock" and r["weight"] > p.max_stock:
             add("act", "max_stock", r["name"], f"{r['name']} is {r['weight']:.0%} of the "
-                f"portfolio; your limit is {p.max_stock:.0%}.")
+                f"portfolio; {whose} limit is {p.max_stock:.0%}.")
         if r["kind"] in _TRADED:
             if r["pnl_pct"] is not None and r["pnl_pct"] <= -p.max_loss_from_cost:
                 add("act", "loss_from_cost", r["name"], f"{r['name']} is {-r['pnl_pct']:.0%} below "
-                    f"your cost; your limit is {p.max_loss_from_cost:.0%}.")
+                    f"your cost; {whose} limit is {p.max_loss_from_cost:.0%}.")
             fall = r.get("from_1y_high")
             if fall is not None and fall <= -p.max_fall_from_high:
                 add("watch", "fall_from_high", r["name"], f"{r['name']} is {-fall:.0%} below its "
@@ -160,12 +161,12 @@ def checks(store: Any, data_dir: Any, state: State, remember: bool = False) -> d
     for s in a["allocation"]["sector"]:
         if s["label"] != "Unknown" and s["weight"] > p.max_sector:
             add("act", "max_sector", s["label"], f"{s['label']} is {s['weight']:.0%} of your "
-                f"directly held stocks; your limit is {p.max_sector:.0%}.")
+                f"directly held stocks; {whose} limit is {p.max_sector:.0%}.")
     small_mid = sum(x["weight"] for x in a["allocation"]["size"]
                     if x["label"].startswith(("Small", "Mid")))
     if small_mid > p.max_small_mid:
         add("act", "max_small_mid", "small and mid caps", f"Small and mid-size companies are "
-            f"{small_mid:.0%} of your stocks; your limit is {p.max_small_mid:.0%}.")
+            f"{small_mid:.0%} of your stocks; {whose} limit is {p.max_small_mid:.0%}.")
     if p.targets:
         have = {x["label"]: x["weight"] for x in a["allocation"]["asset_class"]}
         for cls in sorted(set(p.targets) | set(have)):
@@ -178,6 +179,7 @@ def checks(store: Any, data_dir: Any, state: State, remember: bool = False) -> d
         add("info", "moving_together", f"{pair['a']} + {pair['b']}",
             f"{pair['a']} and {pair['b']} moved almost in step over the last year "
             f"(correlation {pair['correlation']:.2f}).")
+    items += thesis.alerts(store, data_dir, state)
     items += _zone_alerts(store, data_dir, state)
     unrecorded = [r["name"] for r in state.reconciliation
                   if r["status"] == "missing_history" and r["in_ledger"] <= 1e-9]
@@ -210,7 +212,8 @@ def checks(store: Any, data_dir: Any, state: State, remember: bool = False) -> d
 
 # ── Rebalancing ──────────────────────────────────────────────────────────────
 
-def _sale_cost(iid: str, quantity: float, price: float) -> float | None:
+def trade_cost(side: str, iid: str, quantity: float, price: float) -> float | None:
+    """Estimated charges for one delivery trade; None where they are not known (funds)."""
     from learntrade.execution.costs import compute_trade_cost
     from learntrade.markets.loader import get_pack
 
@@ -220,7 +223,7 @@ def _sale_cost(iid: str, quantity: float, price: float) -> float | None:
         pack = get_pack(iid.split(":")[0])
     except Exception:
         return None
-    return compute_trade_cost("sell", quantity, price, 0.0, 0.0, pack).total
+    return compute_trade_cost(side, quantity, price, 0.0, 0.0, pack).total
 
 
 def rebalance(state: State, new_cash: float = 0.0) -> dict[str, Any]:
@@ -304,7 +307,7 @@ def rebalance(state: State, new_cash: float = 0.0) -> dict[str, Any]:
             for k, v in preview["gains"].items():
                 running[k] = running.get(k, 0.0) + v
             tax = round(estimate_tax(running, p)["estimated_tax"] - before, 2)
-        cost = _sale_cost(r["id"], qty, r["price"])
+        cost = trade_cost("sell", r["id"], qty, r["price"])
         sells.append({"name": r["name"], "id": r["id"], "quantity": qty,
                       "value": round(qty * r["price"]), "why": why[r["id"]],
                       "gain": round(sum(preview["gains"].values()), 2) if tax is not None else None,

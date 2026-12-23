@@ -238,6 +238,9 @@ def _fetch_all(store: Any, data_dir: Path, holdings: list[Holding]) -> dict[str,
     from learntrade.portfolio.performance import fetch_history
 
     problems = fetch_prices(store, holdings) if holdings else {}
+    if holdings:       # the index, so moves and decisions can be compared with the market
+        problems.update(fetch_prices(store, [Holding("Nifty 50", 0, None, id="XNSE:NIFTY50",
+                                                     kind="index")]))
     if load_trades(data_dir):
         problems.update(fetch_history(store, data_dir))
     return problems
