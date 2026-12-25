@@ -1,7 +1,7 @@
 # ── Generated / local ────────────────────────────────────────────────────────
 .env
 config/learntrade.toml
-data/
+/data/
 logs/
 .venv/
 __pycache__/
