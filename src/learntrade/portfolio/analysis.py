@@ -15,13 +15,14 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import numpy as np
 import polars as pl
 
 from learntrade.core.types import InstrumentId
+from learntrade.data.freshness import day_text, price_dates
 from learntrade.portfolio.resolve import Holding, size_hint
 
 UTC = timezone.utc
@@ -167,7 +168,20 @@ def analyse(store: Any, holdings: list[Holding], now: datetime | None = None) ->
 
 
     total = sum(r["value"] for r in rows if r["value"] is not None)
-    invested_total = sum(r["invested"] for r in rows if r["invested"] is not None and r["value"] is not None)
+    # Profit counts only holdings whose cost is known; one without a cost is not all profit.
+    costed = [r for r in rows if r["pnl"] is not None]
+    invested_total = sum(r["invested"] for r in costed)
+    profit = sum(r["pnl"] for r in costed)
+    cost_unknown = [r["name"] for r in rows if r["value"] is not None and r["pnl"] is None]
+    if cost_unknown:
+        notes.append(f"No purchase cost is known for {', '.join(cost_unknown)}, so "
+                     f"{'it is' if len(cost_unknown) == 1 else 'they are'} counted in the value but "
+                     "left out of the amount invested and the profit.")
+    prices = price_dates({r["name"]: date.fromisoformat(r["price_date"]) for r in rows
+                          if r["price_source"] == "market"}, now.date())
+    for x in prices["older"] if prices else []:
+        notes.append(f"{x['name']}: its newest price is from {day_text(date.fromisoformat(x['date']))}, "
+                     "older than the rest.")
     for r in rows:
         r["weight"] = (r["value"] / total) if total and r["value"] is not None else None
     rows.sort(key=lambda r: -(r["value"] or 0))
@@ -285,11 +299,13 @@ def analyse(store: Any, holdings: list[Holding], now: datetime | None = None) ->
                  "and above = mid, below that = small (approximately SEBI's top-100 / next-150 split).")
 
     return {
-        "as_of": now.isoformat(timespec="seconds"), "currency": "INR",
+        "as_of": prices["date"] if prices else None,     # the day the prices are from, not today
+        "calculated_at": now.isoformat(timespec="seconds"), "prices": prices, "currency": "INR",
         "totals": {
             "value": total, "invested": invested_total or None,
-            "pnl": (total - invested_total) if invested_total else None,
-            "pnl_pct": (total / invested_total - 1) if invested_total else None,
+            "pnl": profit if invested_total else None,
+            "pnl_pct": (profit / invested_total) if invested_total else None,
+            "cost_unknown": cost_unknown,
             "holdings": len(rows), "priced_from_market": sum(1 for r in rows if r["price_source"] == "market"),
         },
         "holdings": rows,

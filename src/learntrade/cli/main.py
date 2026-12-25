@@ -1642,6 +1642,9 @@ def portfolio_show() -> None:
     money = lambda v: "n/a" if v is None else f"₹{v:,.0f}"
     console.print(f"\n[bold]Portfolio[/] (imported {meta.get('imported_at', '')[:10]} from {meta.get('source')})")
     line = f"  Value {money(t['value'])}"
+    if a["prices"]:
+        console.print(f"  {a['prices']['text']}" + (" Run `learntrade portfolio refresh`."
+                                                   if a["prices"]["stale"] else ""))
     if t["pnl"] is not None:
         line += f"   invested {money(t['invested'])}   profit/loss {money(t['pnl'])} ({t['pnl_pct']:+.1%})"
     console.print(line)

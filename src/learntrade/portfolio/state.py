@@ -15,6 +15,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from learntrade.core.types import InstrumentId
+from learntrade.data.freshness import STALE_AFTER, weekdays_behind
 from learntrade.data.store.pit import PITStore
 from learntrade.portfolio.analysis import analyse
 from learntrade.portfolio.book import load_holdings, load_trades, portfolio_dir
@@ -175,7 +176,9 @@ def attach(store: Any, data_dir: Any, state: State, symbol: str, download: bool 
     its description and prices loaded into ``state`` even when it is not held.
 
     Only stored data is used unless ``download`` is set; then the symbol (nothing else) is looked
-    up with the free price source and about a year of prices is saved.
+    up with the free price source and about a year of prices is saved. Stored prices that are out
+    of date are fetched again, except for holdings: those are updated together, so that the
+    portfolio's values all come from the same day.
     """
     from learntrade.portfolio.journal import find_instrument
 
@@ -193,22 +196,34 @@ def attach(store: Any, data_dir: Any, state: State, symbol: str, download: bool 
 
     since = state.now - timedelta(days=420)
     found = closes(store, [iid], since, state.now) if iid else {}
-    if not found and download:
+    old = bool(found) and weekdays_behind(found[iid].days[-1], state.now.date()) >= STALE_AFTER
+    if download and (old or not found):
         from learntrade.portfolio.book import fetch_prices
         from learntrade.portfolio.importer import RawHolding
         from learntrade.portfolio.resolve import resolve
 
-        resolver = Resolver(portfolio_dir(data_dir) / "cache")
-        bare = text.split(":")[-1].upper()
-        tries = [RawHolding("", 0, name=text)] if " " in bare else [
-            RawHolding("", 0, symbol=bare), RawHolding("", 0, name=text)]
-        hit = next((h for raw in tries for h in resolve([raw], resolver) if h.id), None)
-        if hit is None:
-            raise ValueError(f"'{text}' was not found on NSE or BSE. Check the symbol.")
-        iid = hit.id
-        fetch_prices(store, [hit])
-        state.info.setdefault(iid, {"name": hit.name, "kind": hit.kind, "sector": hit.sector,
-                                    "asset_class": hit.asset_class, "category": hit.category})
+        if old:
+            meta = store.instrument_meta([iid]).get(iid) or {}
+            company = is_company(meta.get("type"), iid, meta.get("name"))
+            fetch_prices(store, [Holding(meta.get("name") or iid, 0, None, id=iid,
+                                         kind="stock" if company else "etf")])
+        else:
+            resolver = Resolver(portfolio_dir(data_dir) / "cache")
+            bare = text.split(":")[-1].upper()
+            tries = [RawHolding("", 0, name=text)] if " " in bare else [
+                RawHolding("", 0, symbol=bare), RawHolding("", 0, name=text)]
+            hit = next((h for raw in tries for h in resolve([raw], resolver) if h.id), None)
+            if hit is None:
+                raise ValueError(f"'{text}' was not found on NSE or BSE. Check the symbol.")
+            iid = hit.id
+            if any(r.get("id") == iid for r in state.rows()):       # held, under another name
+                return iid
+            fetch_prices(store, [hit])
+            state.info.setdefault(iid, {"name": hit.name, "kind": hit.kind, "sector": hit.sector,
+                                        "asset_class": hit.asset_class, "category": hit.category})
+        # The new prices carry their download time, and the store hides anything later than "now"
+        # as not yet known. A "now" from before the download would hide the prices just fetched.
+        state.now = max(state.now, datetime.now(tz=UTC))
         found = closes(store, [iid], since, state.now)
     if not found and iid not in state.prices:
         raise ValueError(f"No prices are stored for {iid or text}. Check the symbol, or allow a "

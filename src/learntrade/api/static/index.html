@@ -417,6 +417,7 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--s
           <button class="btn" id="btnPfNew"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg>Replace holdings</button>
         </div>
       </div>
+      <div class="callout warn small" id="pfStale" hidden style="margin-bottom:14px"></div>
       <div class="kpis" id="pfKpis"></div>
       <div class="card" id="pfAskCard"><h2>Ask about it</h2><p class="card-sub">Get an answer in plain words, worked out from your own holdings.</p><div class="asks" id="pfAsks"></div></div>
       <div class="card" id="pfAlertCard" hidden><h2>Needs attention</h2><p class="card-sub">From your own limits, targets and stops.</p><ul class="small" id="pfAlerts" style="margin:8px 0 0;padding-left:18px"></ul></div>
@@ -881,7 +882,7 @@ function renderFundTab(d) {
   const box = clear($('tFund')), p = d.profile, fs = p && p.factors ? Object.entries(p.factors).filter(([, v]) => v.percentile != null) : [];
   if (fs.length) {
     const card = el('div', { class: 'card' }, el('h2', { text: 'Where it stands against the market' }),
-      el('p', { class: 'card-sub', text: `Percentile against ${p.reference.stocks} ${p.reference.market} stocks, the group the model learns from. 90 means higher than 90% of them. Measured today, not predicted.` }));
+      el('p', { class: 'card-sub', text: `Percentile against ${p.reference.stocks} ${p.reference.market} stocks, the group the model learns from. 90 means higher than 90% of them. Measured on prices from ${niceDay(p.reference.as_of)}, not predicted.` }));
     for (const [k, v] of fs) card.append(el('div', { class: 'pbar-row' + (k === 'risk' ? ' risk' : '') }, el('div', { text: FACTOR_NAMES[k] || k }),
       el('div', { class: 't' }, el('i', { style: `width:${Math.max(2, v.percentile)}%` })), el('div', { style: 'text-align:right;font-weight:700', text: String(v.percentile) }), el('div', { class: 'w', text: v.label })));
     if (p.note) card.append(el('p', { class: 'tiny muted', text: p.note }));
@@ -963,6 +964,7 @@ function donut(items) {
   });
   box.append(svg, leg);
 }
+const niceDay = s => new Date(String(s).slice(0, 10) + 'T00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 async function openPf() {
   view('vPf', 'pf'); $('pfErr').hidden = true; PF_FILES = []; clear($('pfFileList')); $('btnPfCancel').hidden = true;
   $('pfBody').hidden = true; $('pfImport').hidden = false;
@@ -970,9 +972,11 @@ async function openPf() {
   if (!d.ready) return;
   $('pfBody').hidden = false; $('pfImport').hidden = true;
   const t = d.totals, r = d.risk || {};
-  $('pfSub').textContent = `${t.holdings} holdings from ${d.source}, imported ${String(d.imported_at).slice(0, 10)}. Market prices for ${t.priced_from_market} of them.`;
+  $('pfSub').textContent = `${t.holdings} holdings from ${d.source}, imported ${niceDay(d.imported_at)}. Market prices for ${t.priced_from_market} of them${d.prices ? ', from ' + niceDay(d.prices.date) : ''}.`;
+  $('pfStale').hidden = !(d.prices && d.prices.stale);
+  $('pfStale').textContent = d.prices && d.prices.stale ? d.prices.text + ' Press Update prices to bring these values up to date.' : '';
   clear($('pfKpis')).append(
-    el('div', { class: 'kpi' }, el('div', { class: 'k', text: 'Value today' }), el('div', { class: 'v', text: money(t.value) }), el('div', { class: 'small muted', text: t.invested == null ? 'cost not in the file' : 'invested ' + money(t.invested) })),
+    el('div', { class: 'kpi' }, el('div', { class: 'k', text: d.prices ? 'Value on ' + niceDay(d.prices.date) : 'Value' }), el('div', { class: 'v', text: money(t.value) }), el('div', { class: 'small muted', text: t.invested == null ? 'cost not in the file' : 'invested ' + money(t.invested) + (t.cost_unknown.length ? `, not counting ${t.cost_unknown.length} without a cost` : '') })),
     el('div', { class: 'kpi' }, el('div', { class: 'k', text: 'Profit / loss' }), el('div', { class: 'v ' + (t.pnl == null ? '' : t.pnl >= 0 ? 'pos' : 'neg'), text: t.pnl == null ? 'n/a' : (t.pnl >= 0 ? '+' : '−') + money(Math.abs(t.pnl)) }), el('div', { class: 'small muted', text: t.pnl_pct == null ? '' : pct(t.pnl_pct) + ' on cost' })),
     el('div', { class: 'kpi' }, el('div', { class: 'k' }, 'Last 12 months, current mix', tipEl('How today\'s mix of holdings would have behaved over the past year.')), el('div', { class: 'v', text: r.return_period == null ? 'n/a' : pct(r.return_period) }), el('div', { class: 'small muted', text: r.volatility == null ? 'not enough price history' : `swings ${(r.volatility * 100).toFixed(0)}% a year · worst fall ${pct(r.max_drawdown, 0)}` })));
   $('pfWorthCard').hidden = !d.worth_knowing.length; clear($('pfWorth')).append(...d.worth_knowing.map(f => el('li', { text: f })));

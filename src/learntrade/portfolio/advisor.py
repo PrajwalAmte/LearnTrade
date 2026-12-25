@@ -146,6 +146,9 @@ def checks(store: Any, data_dir: Any, state: State, remember: bool = False) -> d
                 "(from " + str(state.meta.get("source")) + "). Sync from Kite first.")
 
     a = state.analysis
+    if a and a["prices"] and a["prices"]["stale"]:
+        add("watch", "stale_prices", "prices", f"{a['prices']['text']} Update prices to bring the "
+            "values here up to date.")
     for r in _priced(state):
         if r["kind"] == "stock" and r["weight"] > p.max_stock:
             add("act", "max_stock", r["name"], f"{r['name']} is {r['weight']:.0%} of the "

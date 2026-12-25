@@ -17,6 +17,7 @@ import json
 import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from statistics import median
 from typing import Any
 
 import httpx
@@ -28,6 +29,7 @@ from learntrade.portfolio.resolve import Holding
 logger = logging.getLogger(__name__)
 UTC = timezone.utc
 _MFAPI = "https://api.mfapi.in/mf/{code}"
+SAME_SHARE = 0.05        # closes on NSE and BSE differ by far less than this for one share
 
 
 def portfolio_dir(data_dir: Path) -> Path:
@@ -39,9 +41,10 @@ def portfolio_dir(data_dir: Path) -> Path:
 def _totals(holdings: list[Holding]) -> dict[str, Any]:
     """Value at the broker's price (no download needed) and money put in, for the snapshot."""
     value = sum(h.quantity * h.file_price for h in holdings if h.file_price)
-    invested = sum(h.quantity * h.avg_price for h in holdings if h.avg_price and h.file_price)
+    costed = [h for h in holdings if h.avg_price and h.file_price]      # profit needs a cost
+    invested = sum(h.quantity * h.avg_price for h in costed)
     return {"value": value or None, "invested": invested or None,
-            "pnl": (value - invested) if value and invested else None,
+            "pnl": sum(h.quantity * h.file_price for h in costed) - invested if invested else None,
             "priced": sum(1 for h in holdings if h.file_price), "holdings": len(holdings)}
 
 
@@ -246,7 +249,59 @@ def _fetch_all(store: Any, data_dir: Path, holdings: list[Holding]) -> dict[str,
     return problems
 
 
+def _replace_ids(data_dir: Path, moved: dict[str, str]) -> None:
+    """Carry instrument ids over in the holdings, the reasons for owning and the decision log.
+    ``imported_at`` stays: the holdings themselves are no newer than they were."""
+    folder = portfolio_dir(data_dir)
+    for name, key in (("theses.json", "instrument"), ("decisions.json", "instrument"),
+                      ("holdings.json", "id")):
+        p = folder / name
+        if not p.exists():
+            continue
+        doc = json.loads(p.read_text())
+        for row in doc["holdings"] if isinstance(doc, dict) else doc:
+            row[key] = moved.get(row.get(key), row.get(key))
+        p.write_text(json.dumps(doc, indent=2, ensure_ascii=False))
+
+
+def prefer_nse(store: Any, data_dir: Path) -> dict[str, str]:
+    """
+    Move BSE holdings to their NSE listing: the same shares, but with years more price history and
+    a market to compare them with. New imports already do this; this catches holdings saved before.
+
+    A symbol can belong to different companies on the two exchanges, so the closes must agree.
+    Returns {old id: new id}.
+    """
+    from learntrade.portfolio.resolve import Resolver
+    from learntrade.portfolio.state import closes
+
+    holdings, _ = load_holdings(data_dir)
+    resolver = Resolver(portfolio_dir(data_dir) / "cache")
+    pairs = {h.id: (f"XNSE:{h.id.split(':', 1)[1]}", h) for h in holdings
+             if h.id and h.id.startswith("XBOM:")
+             and resolver._probe(f"{h.id.split(':', 1)[1]}.NS")}
+    if not pairs:
+        return {}
+    fetch_prices(store, [Holding(h.name, 0, None, id=iid, kind="listing")
+                         for old, (new, h) in pairs.items() for iid in (old, new)])
+    now = datetime.now(tz=UTC)
+    found = closes(store, [i for old, (new, _h) in pairs.items() for i in (old, new)],
+                   now - timedelta(days=60), now)
+    moved = {}
+    for old, (new, _h) in pairs.items():
+        if old not in found or new not in found:
+            continue
+        bse, nse = (dict(zip(found[i].days, found[i].closes, strict=True)) for i in (old, new))
+        gaps = [abs(nse[d] / bse[d] - 1) for d in bse.keys() & nse.keys()]
+        if len(gaps) >= 5 and median(gaps) <= SAME_SHARE:
+            moved[old] = new
+    if moved:
+        _replace_ids(data_dir, moved)
+    return moved
+
+
 def refresh_prices(store: Any, data_dir: Path) -> dict[str, str]:
+    prefer_nse(store, data_dir)
     holdings, _ = load_holdings(data_dir)
     return _fetch_all(store, data_dir, holdings)
 

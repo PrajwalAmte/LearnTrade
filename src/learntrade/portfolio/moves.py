@@ -18,6 +18,7 @@ from typing import Any
 import numpy as np
 
 from learntrade.core.types import InstrumentId
+from learntrade.data.freshness import day_text
 from learntrade.portfolio import thesis
 from learntrade.portfolio.state import NIFTY50, State, attach
 
@@ -120,7 +121,8 @@ def explain_move(store: Any, data_dir: Any, state: State, symbol: str, days: int
         "price": round(float(price[-1]), 2), "move": round(move, 4), "market": None,
     }
     facts = [f"{meta['name']} {'rose' if move >= 0 else 'fell'} {abs(move):.1%} between "
-             f"{start:%d %b} and {end:%d %b}."]
+             f"{f'{start.day} {start:%b}' if start.year == end.year else day_text(start)} and "
+             f"{day_text(end)}."]
     own = daily
     if index:
         level = np.array([index.at(d) for d in axis], dtype=float)

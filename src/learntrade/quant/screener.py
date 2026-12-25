@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from learntrade.core.types import InstrumentId
+from learntrade.data.freshness import price_dates, stamp
 from learntrade.quant.zone_backtest import track_record
 from learntrade.quant.zones import clean_bars, zones_now
 
@@ -60,8 +61,8 @@ def _scan(store: Any, mic: str, data_dir: Path, now: datetime) -> list[dict[str,
 def ideas(store: Any, mic: str, data_dir: Path, stats: dict[str, Any] | None,
           held: set[str] | None = None, now: datetime | None = None, limit: int = 8) -> dict[str, Any]:
     now = now or datetime.now(tz=timezone.utc)
-    last = store.last_bar_time(mic)
-    key = last.date().isoformat() if last else "none"
+    newest = store.newest_bars(store.get_model_current(mic, now))
+    dated, key = price_dates(newest, now.date()), stamp(newest)
     cache = Path(data_dir) / f"ideas_{mic}.json"
     scan: list[dict[str, Any]] | None = None
     try:
@@ -86,7 +87,7 @@ def ideas(store: Any, mic: str, data_dir: Path, stats: dict[str, Any] | None,
     pull.sort(key=lambda r: -(q(r) + v(r)))
     cheap.sort(key=lambda r: -(q(r) + v(r)))
     return {
-        "market": mic, "as_of": key, "scanned": len(scan),
+        "market": mic, "as_of": dated["date"] if dated else "none", "scanned": len(newest),     # every stock looked at, not just the hits
         "pullbacks": pull[:limit], "pullbacks_total": len(pull),
         "cheap_and_sound": cheap[:limit], "cheap_total": len(cheap),
         "pullback_record": track_record(stats, "swing", "in_buy_zone"),

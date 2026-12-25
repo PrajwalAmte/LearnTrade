@@ -20,6 +20,7 @@ from typing import Any
 
 import numpy as np
 
+from learntrade.data.freshness import day_text
 from learntrade.portfolio import thesis
 from learntrade.portfolio.advisor import checks, trade_cost
 from learntrade.portfolio.journal import find_instrument
@@ -61,6 +62,14 @@ def _price(state: State, iid: str) -> float:
     if row is None and iid not in state.prices:
         raise ValueError(f"No price is stored for {state.info[iid]['name']}. Update prices first.")
     return row["price"] if row else state.prices[iid].closes[-1]
+
+
+def _price_day(state: State, iid: str) -> date | None:
+    """The day ``_price`` is from; None when it is the broker file's own price."""
+    row = next((r for r in state.rows() if r.get("id") == iid and r.get("price")), None)
+    if row:
+        return date.fromisoformat(row["price_date"]) if row.get("price_date") else None
+    return state.prices[iid].days[-1]
 
 
 # ── Tax on a sale ────────────────────────────────────────────────────────────
@@ -288,7 +297,9 @@ def check_buy(store: Any, data_dir: Any, state: State, symbol: str, amount: floa
     overlap = _overlap(state, iid)
     cost = trade_cost("buy", iid, quantity, price)
 
-    facts = [f"{rupees(spend)} buys {quantity:g} at about ₹{price:,.2f}. It would be {weight:.1%} of "
+    day = _price_day(state, iid)
+    at = f"₹{price:,.2f}" + (f", the price on {day_text(day)}" if day else "")
+    facts = [f"{rupees(spend)} buys {quantity:g} at about {at}. It would be {weight:.1%} of "
              "your portfolio" + (f", up from {held['value'] / total:.1%}." if held["value"] else "."),
              f"If it then rose or fell 20%, your total would move by about "
              f"{rupees(MOVE * after)} ({effect:.1%}): {_size_words(effect)}."]
@@ -315,7 +326,7 @@ def check_buy(store: Any, data_dir: Any, state: State, symbol: str, amount: floa
         notes.append("Its sector is not known, so the sector limit was not checked.")
     return {
         "id": iid, "name": meta["name"], "price": round(price, 2),
-        "price_date": state.prices[iid].days[-1].isoformat() if iid in state.prices else None,
+        "price_date": day.isoformat() if day else None,
         "quantity": quantity, "amount": round(spend, 2),
         "already_held": round(held["value"], 2), "weight_after": round(weight, 4),
         "if_it_moves_20_percent": {"rupees": round(MOVE * after, 2), "of_total": round(effect, 4),
@@ -372,7 +383,9 @@ def check_sell(store: Any, data_dir: Any, state: State, symbol: str,
              and not i["rule"].startswith("thesis_")]
 
     gain = proceeds - quantity * held["average"] if held["average"] else None
+    day = _price_day(state, iid)
     facts = [f"Selling {quantity:g} brings in about {rupees(proceeds)}"
+             + (f" at the {day_text(day)} price" if day else "")
              + (f", {'a gain' if gain >= 0 else 'a loss'} of {rupees(abs(gain))} on what you paid."
                 if gain is not None else ".")]
     if tax is not None:
@@ -406,7 +419,8 @@ def check_sell(store: Any, data_dir: Any, state: State, symbol: str,
         notes.append("You have not written down why you own it, so that could not be checked.")
     return {
         "id": iid, "name": meta["name"], "quantity": quantity, "of_held": held["quantity"],
-        "price": round(price, 2), "proceeds": round(proceeds, 2),
+        "price": round(price, 2), "price_date": day.isoformat() if day else None,
+        "proceeds": round(proceeds, 2),
         "gain": round(gain, 2) if gain is not None else None,
         "estimated_tax": tax, "tax_range_without_dates": estimate,
         "estimated_charges": round(cost, 2) if cost is not None else None,

@@ -121,7 +121,8 @@ def tool_status() -> dict[str, Any]:
         "trained_models": st["models"],
         "news_articles": st["news_articles"],
         "ai_research_enabled": st["llm_enabled"],
-        "note": "last_bar is the date of the newest stored price. 'demo' markets use made-up data.",
+        "note": "last_bar is the day the stocks in that market's list are priced on. 'demo' markets "
+                "use made-up data.",
     }
 
 
@@ -219,10 +220,13 @@ def tool_portfolio() -> dict[str, Any]:
         raise ToolError("No portfolio imported yet. Import a broker holdings file first: the web "
                         "page's 'My portfolio', or `learntrade portfolio import <file>`.")
     keep = ("name", "id", "kind", "asset_class", "sector", "size", "weight", "value", "invested",
-            "pnl", "pnl_pct", "return_1y", "volatility", "from_1y_high", "price_source", "note",
+            "pnl", "pnl_pct", "return_1y", "volatility", "from_1y_high", "price_date",
+            "price_source", "note",
             "signals")
     d["holdings"] = [{k: h.get(k) for k in keep} for h in d["holdings"]]
-    d["about"] = ("Measured facts about the saved holdings (values in INR). 'worth_knowing' lists "
+    d["about"] = ("Measured facts about the saved holdings (values in INR). 'as_of' is the day the "
+                  "prices are from, which may not be today; 'prices.stale' is true when newer ones "
+                  "should exist. 'price_date' is each holding's own. 'worth_knowing' lists "
                   "concentrations and losses; it is description, not advice. 'signals' on each holding "
                   "and 'trade.summary' say where each price sits in its own history ('position'). "
                   "'action' is null unless its rule held up in testing; with a null action, report "

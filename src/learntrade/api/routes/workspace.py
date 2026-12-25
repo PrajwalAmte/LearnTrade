@@ -43,6 +43,31 @@ def _open_store() -> Any:
         ) from exc
 
 
+def _list_prices(store: Any, mic: str) -> dict[str, Any] | None:
+    """The day the market's stock list is priced on. Prices fetched for the portfolio or a single
+    stock do not count: they say nothing about how old the rest of the list is."""
+    from learntrade.data.freshness import price_dates
+
+    now = datetime.now(tz=timezone.utc)
+    newest = store.newest_bars(store.get_universe(mic, now))
+    if not newest and (last := store.last_bar_time(mic)):       # no list, e.g. made-up demo data
+        newest = {mic: last.date()}
+    return price_dates(newest, now.date())
+
+
+def _list_market(store: Any, mic: str, now: datetime) -> str:
+    """The market whose stocks ``mic``'s are compared with: BSE shares use the NSE list, because
+    almost every one of them trades there too and there is no separate BSE list."""
+    return "XNSE" if mic == "XBOM" and not store.get_model_current(mic, now) else mic
+
+
+def _ideas_market(store: Any, ids: list[str], now: datetime) -> str | None:
+    """The market to look for ideas in: the one with a stock list that most holdings belong to."""
+    mics = [_list_market(store, i.split(":")[0], now) for i in ids if not i.startswith("AMFI:")]
+    listed = [m for m in mics if store.get_model_current(m, now)]
+    return max(sorted(set(listed)), key=listed.count) if listed else None
+
+
 @router.get("/state")
 def state() -> dict[str, Any]:
     from pathlib import Path
@@ -69,7 +94,7 @@ def state() -> dict[str, Any]:
                 continue
             out["markets"].append({
                 "mic": r["mic"], "instruments": listed or r["n"],
-                "last_bar": r["last_bar"].date().isoformat() if r["last_bar"] else None,
+                "last_bar": (_list_prices(store, r["mic"]) or {}).get("date"),
                 "demo": bool(r["demo"]),
             })
     finally:
@@ -293,9 +318,7 @@ def _reliability(market: str, horizon: str, model: str, rough: bool) -> dict[str
     last_bar = None
     store = _open_store()
     try:
-        t = store.last_bar_time(market)
-        if t is not None:
-            last_bar = t.date().isoformat()
+        last_bar = (_list_prices(store, market) or {}).get("date")
     finally:
         store.close()
     return assess_reliability(report, last_bar=last_bar)
@@ -314,6 +337,7 @@ def _profiles(ids: list[str], market: str, company: dict[str, bool] | None = Non
     from learntrade.quant.profile import profiles
     store = _open_store()
     try:
+        market = _list_market(store, market, datetime.now(tz=timezone.utc))
         return profiles(store, ids, market, _cfg().workspace.data_dir, company=company)
     except Exception:
         return {}
@@ -662,15 +686,16 @@ def _portfolio_trade(rows: list[dict[str, Any]]) -> dict[str, Any]:
                                                  "reasons": c["reasons"]} for h, c in sig["horizons"].items()}}
         result["summary"] = group_by_call(
             [(r["name"], r["signals"]["overall"]) for r in rows if r.get("signals")])
-        held_ids = set(ids)
-        stock_mics = [m for m in mics]
-        if stock_mics:
-            store = _open_store()
-            try:
-                result["ideas"] = ideas(store, stock_mics[0], cfg.workspace.data_dir,
-                                        stats.get(stock_mics[0]), held_ids, now)
-            finally:
-                store.close()
+        # A share held through its BSE listing is already owned, whichever exchange lists it here.
+        held_ids = {*ids, *(i.replace("XBOM:", "XNSE:", 1) for i in ids)}
+        store = _open_store()
+        try:
+            mic = _ideas_market(store, ids, now)
+            if mic:
+                record = stats[mic] if mic in stats else zone_backtest.load(cfg.workspace.data_dir, mic)
+                result["ideas"] = ideas(store, mic, cfg.workspace.data_dir, record, held_ids, now)
+        finally:
+            store.close()
     except Exception as exc:
         result["error"] = str(exc)
     return result

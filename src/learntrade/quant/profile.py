@@ -29,6 +29,7 @@ import numpy as np
 import polars as pl
 
 from learntrade.core.types import InstrumentId
+from learntrade.data.freshness import price_dates, stamp
 
 FACTORS = ("momentum", "value", "quality", "growth", "risk", "size")
 PRICE_ONLY_FACTORS = ("momentum", "risk")
@@ -115,8 +116,9 @@ def metrics_for(store: Any, ids: list[str], now: datetime) -> dict[str, dict[str
 
 def reference(store: Any, mic: str, data_dir: Path, now: datetime) -> dict[str, Any]:
     """Sorted values of each metric across the market's reference group."""
-    last = store.last_bar_time(mic)
-    key = f"{last.date().isoformat() if last else 'none'}"
+    members = [str(i) for i in store.get_model_current(mic, now)]
+    newest = store.newest_bars(members)
+    dated, key = price_dates(newest, now.date()), stamp(newest)
     cache = Path(data_dir) / f"profile_ref_{mic}.json"
     try:
         d = json.loads(cache.read_text())
@@ -124,10 +126,10 @@ def reference(store: Any, mic: str, data_dir: Path, now: datetime) -> dict[str, 
             return d
     except (FileNotFoundError, ValueError):
         pass
-    members = [str(i) for i in store.get_model_current(mic, now)]
     mets = metrics_for(store, members, now)
     values = {k: sorted(v[k] for v in mets.values() if v.get(k) is not None) for k in METRICS}
-    d = {"key": key, "market": mic, "n": len(mets), "as_of": key, "values": values}
+    d = {"key": key, "market": mic, "n": len(mets),
+         "as_of": dated["date"] if dated else "none", "values": values}
     try:
         cache.write_text(json.dumps(d))
     except OSError:
