@@ -7,13 +7,23 @@ step and no Node required). Its data comes from ``routes/workspace.py``.
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from learntrade.api.ahead import start_loading
 from learntrade.api.routes import ask, portfolio, setup, system, workspace
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    start_loading()
+    yield
+    await ask.keeper.close()              # do not leave the AI tool running
 
 
 def create_app() -> FastAPI:
@@ -24,6 +34,7 @@ def create_app() -> FastAPI:
         docs_url="/api/docs",
         redoc_url="/api/redoc",
         openapi_url="/api/openapi.json",
+        lifespan=_lifespan,
     )
 
     # Allow the Vite dev server on port 5173 during development

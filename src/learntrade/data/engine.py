@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
 from learntrade.core.config import AppConfig, get_config, get_secrets
-from learntrade.core.types import InstrumentId
+from learntrade.core.types import InstrumentId, Observation
 from learntrade.data.providers.base import FetchRequest, ProviderCapability
 from learntrade.data.providers.registry import ProviderRegistry
 from learntrade.data.store.pit import PITStore
@@ -77,6 +79,11 @@ class PullSummary:
         }
 
 
+def _timed_fetch(provider: Any, request: FetchRequest) -> tuple[list[Observation], float]:
+    start = time.monotonic()
+    return list(provider.fetch(request)), time.monotonic() - start
+
+
 class DataEngine:
     """
     Orchestrates data pulls for all configured markets and capabilities.
@@ -123,47 +130,30 @@ class DataEngine:
 
         for market in markets:
             for cap in caps:
-                provider_ids = self._get_provider_ids(cap)
-                for pid in provider_ids:
-                    provider = self._registry.get(pid)
-                    if provider is None:
-                        continue
-                    if provider.markets != "*" and market not in provider.markets:
-                        continue
-                    if cap not in provider.capabilities:
-                        continue
-
-                    # Resolve against `until` (the pull's end date, usually "now"),
-                    # not `since` — a universe snapshot registered today has
-                    # available_at ~= now, which is after `since` for any
-                    # historical pull and would otherwise always resolve to
-                    # zero instruments.
-                    wanted = self._resolve_instruments(market, until, cap) if instruments is None else {
-                        i for i in instruments if str(i).startswith(f"{market}:")}
-                    if wanted and cap in ("bars_daily", "bars_intraday"):
-                        wanted = wanted | self._benchmark_instruments(market)
-                    request = FetchRequest(
-                        capability=cap,
-                        since=since,
-                        until=until,
-                        instruments=wanted,
-                        market=market,
-                        extra={"names": self._company_names(wanted)} if cap == "news" else None,
-                    )
-
+                todo = self._requests(market, cap, since, until, instruments)
+                # Every news source runs, and each is a different site, so they are asked at the
+                # same time. Each still keeps its own pause between requests.
+                waiting = {}
+                if cap == "news":
+                    todo = list(todo)
+                    with ThreadPoolExecutor(max(1, len(todo))) as pool:
+                        waiting = {pid: pool.submit(_timed_fetch, p, r) for pid, p, r in todo}
+                for pid, provider, request in todo:
                     t0 = time.monotonic()
                     try:
                         logger.info(
                             "Pulling %s from %s for %s (%d instruments)…",
-                            cap, pid, market, len(wanted),
+                            cap, pid, market, len(request.instruments),
                         )
-                        obs = list(provider.fetch(request))
+                        obs, took = (waiting[pid].result() if pid in waiting
+                                     else _timed_fetch(provider, request))
+                        stored_from = time.monotonic()
                         if cap in ("bars_daily", "bars_intraday"):
                             n = self._ingest_bars(provider, cap, obs, market, until)
                         else:
                             n = self._store.ingest(obs)
                         summary.results.append(
-                            PullResult(pid, cap, market, n, time.monotonic() - t0)
+                            PullResult(pid, cap, market, n, took + time.monotonic() - stored_from)
                         )
                         logger.info("  → %d observations added", n)
                         if cap not in ("fundamentals", "news"):
@@ -182,6 +172,36 @@ class DataEngine:
         return summary
 
     # ── Helpers ───────────────────────────────────────────────────────────
+
+    def _requests(self, market: str, cap: str, since: datetime, until: datetime,
+                  instruments: set[InstrumentId] | None) -> Iterator[tuple[str, Any, FetchRequest]]:
+        """What to ask each configured provider for, in order of preference."""
+        for pid in self._get_provider_ids(cap):
+            provider = self._registry.get(pid)
+            if provider is None:
+                continue
+            if provider.markets != "*" and market not in provider.markets:
+                continue
+            if cap not in provider.capabilities:
+                continue
+
+            # Resolve against `until` (the pull's end date, usually "now"),
+            # not `since` — a universe snapshot registered today has
+            # available_at ~= now, which is after `since` for any
+            # historical pull and would otherwise always resolve to
+            # zero instruments.
+            wanted = self._resolve_instruments(market, until, cap) if instruments is None else {
+                i for i in instruments if str(i).startswith(f"{market}:")}
+            if wanted and cap in ("bars_daily", "bars_intraday"):
+                wanted = wanted | self._benchmark_instruments(market)
+            yield pid, provider, FetchRequest(
+                capability=cap,
+                since=since,
+                until=until,
+                instruments=wanted,
+                market=market,
+                extra={"names": self._company_names(wanted)} if cap == "news" else None,
+            )
 
     _REBASE_TOLERANCE = 0.002   # 0.2%: larger than rounding, smaller than any dividend or split
 

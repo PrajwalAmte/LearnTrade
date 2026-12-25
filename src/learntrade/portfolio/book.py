@@ -180,8 +180,8 @@ def fetch_prices(store: Any, holdings: list[Holding], days: int = 420) -> dict[s
             kind = next((h.kind for h in holdings if h.id == iid), "")
             # Splits and bonuses: a broker file made before one has the old quantity and cost.
             store.ingest(list(yp._fetch_splits(InstrumentId(iid))))
-            if kind == "stock":      # share count -> market value -> size bucket
-                store.ingest(list(yp._fetch_fundamentals(InstrumentId(iid))))
+            if kind == "stock":
+                _fetch_financials(store, yp, iid)
         except Exception as exc:
             problems[iid] = str(exc)
     for code in sorted({h.id.split(":", 1)[1] for h in holdings if h.id and h.id.startswith("AMFI:")}):
@@ -237,16 +237,29 @@ def import_portfolio(store: Any, data_dir: Path, files: list[tuple[bytes, str]],
 
 
 def _fetch_all(store: Any, data_dir: Path, holdings: list[Holding]) -> dict[str, str]:
-    """Recent prices for the holdings; with a trade history, also prices back to the first trade."""
+    """Recent prices for the holdings; with a trade history, prices back to the first trade."""
+    from learntrade.data.providers.yahoo import YahooProvider
     from learntrade.portfolio.performance import fetch_history
 
-    problems = fetch_prices(store, holdings) if holdings else {}
-    if holdings:       # the index, so moves and decisions can be compared with the market
-        problems.update(fetch_prices(store, [Holding("Nifty 50", 0, None, id="XNSE:NIFTY50",
-                                                     kind="index")]))
-    if load_trades(data_dir):
-        problems.update(fetch_history(store, data_dir))
-    return problems
+    if load_trades(data_dir):       # covers the holdings, their last 420 days and the index as well
+        problems = fetch_history(store, data_dir, {h.id for h in holdings if h.id})
+        yp = YahooProvider()         # one for all: it keeps the pause between requests
+        for iid in sorted({h.id for h in holdings if h.id and h.kind == "stock"}):
+            try:
+                _fetch_financials(store, yp, iid)
+            except Exception as exc:
+                problems.setdefault(iid, str(exc))
+        return problems
+    if not holdings:
+        return {}
+    # The index too, so moves and decisions can be compared with the market.
+    nifty = Holding("Nifty 50", 0, None, id="XNSE:NIFTY50", kind="index")
+    return fetch_prices(store, [*holdings, nifty])
+
+
+def _fetch_financials(store: Any, provider: Any, iid: str) -> None:
+    """Statements of one company: share count -> market value -> size bucket."""
+    store.ingest(list(provider._fetch_fundamentals(InstrumentId(iid))))
 
 
 def _replace_ids(data_dir: Path, moved: dict[str, str]) -> None:

@@ -220,3 +220,37 @@ def test_a_bse_only_portfolio_still_uses_the_nse_list(data):
     assert w._list_market(store, "XNYS", NOW) == "XNYS"
     assert w._ideas_market(store, ["XBOM:A", "XBOM:B", "XNSE:C", "AMFI:1"], NOW) == "XNSE"
     assert w._ideas_market(store, ["AMFI:1"], NOW) is None
+
+
+def test_nothing_is_downloaded_twice_when_there_are_trades(data, monkeypatch):
+    """The trade history needs the same prices as the holdings, from further back."""
+    store, folder = data
+    asked: list[tuple[str, str]] = []
+
+    def answer(what):
+        def fetch(self, request):
+            ids = getattr(request, "instruments", None) or [request]
+            asked.extend((what, str(i)) for i in ids)
+            assert self is providers.setdefault(what, self)        # one downloader keeps its pauses
+            return [o for i in ids for o in bars(str(i), [100.0] * 5)] if what == "prices" else []
+        return fetch
+    providers: dict[str, YahooProvider] = {}
+    monkeypatch.setattr(YahooProvider, "fetch", answer("prices"))
+    monkeypatch.setattr(YahooProvider, "_fetch_splits", answer("splits"))
+    monkeypatch.setattr(YahooProvider, "_fetch_fundamentals", answer("financials"))
+    save_holdings(folder, [stock("AAA"), stock("BBB")], "test")
+
+    both = {"XNSE:AAA", "XNSE:BBB"}
+    assert refresh_prices(store, folder) == {}
+    assert {i for w, i in asked if w == "prices"} == both | {"XNSE:NIFTY50"}
+    assert {i for w, i in asked if w == "financials"} == both
+    asked.clear()
+    providers.clear()
+
+    book.merge_trades(folder, [{"symbol": "AAA", "isin": None, "date": "2026-01-05", "side": "buy",
+                                "quantity": 10.0, "price": 100.0, "id": "1", "exchange": "NSE",
+                                "kind": "stock"}])
+    assert refresh_prices(store, folder) == {}
+    assert len(asked) == len(set(asked)), "asked twice"
+    assert {i for w, i in asked if w == "prices"} >= both | {"XNSE:NIFTY50"}
+    assert {i for w, i in asked if w == "financials"} == both

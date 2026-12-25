@@ -17,9 +17,20 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from learntrade.api import jobs
+from learntrade.ask import Keeper
 
 router = APIRouter(tags=["ask"])
 _asking = asyncio.Lock()
+keeper = Keeper()                         # the assistant that waits for the next question
+
+
+async def _previous_one_stopped() -> bool:
+    """Stop, then a new question straight away: give the old one a moment to end."""
+    for _ in range(30):
+        if not _asking.locked():
+            return True
+        await asyncio.sleep(0.1)
+    return False
 
 
 def _data_dir() -> Any:
@@ -76,24 +87,44 @@ def ask_info() -> dict[str, Any]:
     return {"assistants": assistants(), "holdings": len(holdings), "example": stocks[:1]}
 
 
+class Chat(BaseModel):
+    level: Literal["beginner", "experienced"] = "beginner"
+    history: list[Turn] = []
+
+
+def _only_json(request: Request) -> None:
+    # A page on another site can post plain text here without the browser asking first, but not JSON.
+    if "application/json" not in request.headers.get("content-type", ""):
+        raise HTTPException(415, "Send JSON.")
+
+
+@router.post("/ask/ready")
+async def get_ready(body: Chat, request: Request) -> dict[str, bool]:
+    """Start Claude Code before the question comes. This sends it nothing about the portfolio."""
+    _only_json(request)
+    if not await _previous_one_stopped():
+        return {"ready": False}
+    async with _asking:
+        return {"ready": await keeper.ready(_data_dir(), body.level,
+                                            [(t.role, t.text) for t in body.history])}
+
+
 @router.post("/ask")
 async def ask_question(body: Question, request: Request) -> StreamingResponse:
     """The answer as one JSON object per line: doing, text, answer, error."""
     from learntrade.ask import ask
 
-    # A page on another site can post plain text here without the browser asking first, but not JSON.
-    if "application/json" not in request.headers.get("content-type", ""):
-        raise HTTPException(415, "Send JSON.")
+    _only_json(request)
     if jobs.is_busy():
         raise HTTPException(503, "LearnTrade is busy updating data. Try again in a minute.")
-    if _asking.locked():
+    if not await _previous_one_stopped():
         raise HTTPException(409, "Still answering another question. Wait for it or stop it first.")
     data_dir = _data_dir()
 
     async def lines() -> AsyncIterator[str]:
         async with _asking:
             answer = ask(body.question, data_dir, body.assistant,
-                         [t.model_dump() for t in body.history], body.level)
+                         [t.model_dump() for t in body.history], body.level, keeper)
             try:
                 async for event in answer:
                     yield json.dumps(event, ensure_ascii=False) + "\n"

@@ -223,17 +223,55 @@ def tool_portfolio() -> dict[str, Any]:
             "pnl", "pnl_pct", "return_1y", "volatility", "from_1y_high", "price_date",
             "price_source", "note",
             "signals")
-    d["holdings"] = [{k: h.get(k) for k in keep} for h in d["holdings"]]
+    d["holdings"] = [{k: h[k] for k in keep if h.get(k) is not None} for h in d["holdings"]]
+    for h in d["holdings"]:
+        if h.get("signals"):
+            h["signals"] = _brief_signals(h["signals"])
     d.pop("facts", None)                         # the same sentences as 'worth_knowing'
     d["about"] = ("Measured facts about the saved holdings (values in INR). 'as_of' is the day the "
                   "prices are from, which may not be today; 'prices.stale' is true when newer ones "
                   "should exist. 'price_date' is each holding's own. 'worth_knowing' lists "
                   "concentrations and losses; it is description, not advice. 'signals' on each holding "
                   "and 'trade.summary' say where each price sits in its own history ('position'). "
-                  "'action' is null unless its rule held up in testing; with a null action, report "
+                  "'action' is there only when its rule held up in testing; without one, report "
                   "the position and do not infer a call from the zones. "
-                  "'trade.ideas' lists stocks currently in a buy zone, as places to look, not advice.")
-    return d
+                  "'trade.ideas' lists stocks currently in a buy zone, as places to look, not "
+                  "advice. A field that is missing has no value.")
+    return _rounded(d)
+
+
+def _brief_signals(s: dict[str, Any]) -> dict[str, Any]:
+    """The signals of one holding without what they say twice. An assistant reads every word of
+    every holding before it can answer, so repeats make the user wait."""
+    def call(c: dict[str, Any]) -> dict[str, Any]:
+        keep = ("position", "levels") + (("action", "confidence") if c.get("action") else ())
+        return {**{k: c[k] for k in keep if c.get(k)},
+                **({"action_withheld": True} if c.get("action_withheld") else {})}
+
+    horizons, notes = s.get("horizons") or {}, []
+    for c in horizons.values():
+        for r in c.get("reasons") or []:
+            # Left out: the position with its prices again, and the weight, which has its own field.
+            if ": price " not in r and "of your portfolio, so a fall" not in r and r not in notes:
+                notes.append(r)
+    overall = s.get("overall") or {}
+    out = {"overall": call(overall), **{k: s[k] for k in ("price", "trend") if s.get(k) is not None},
+           "horizons": {k: call(c) for k, c in horizons.items()}}
+    if overall.get("reason"):
+        out["overall"]["reason"] = overall["reason"]
+    if notes:
+        out["notes"] = notes
+    return out
+
+
+def _rounded(x: Any) -> Any:
+    """Numbers without digits nobody uses: whole rupees from 10,000, paise below that, and
+    fractions to 0.01%."""
+    if isinstance(x, float):
+        return round(x) if abs(x) >= 10_000 else round(x, 2 if abs(x) >= 1 else 4)
+    if isinstance(x, dict):
+        return {k: _rounded(v) for k, v in x.items()}
+    return [_rounded(v) for v in x] if isinstance(x, list) else x
 
 
 def tool_sync_portfolio(holdings: list[dict[str, Any]] | dict[str, Any],
@@ -479,11 +517,15 @@ def build_server(ask_only: bool = False):
     from mcp.server.mcpserver import MCPServer
     from mcp.types import ToolAnnotations
 
+    from learntrade.api.ahead import start_loading
+
     @asynccontextmanager
     async def lifespan(_server):
         # The transport already holds the real stdout. From here on, a stray print() inside
         # any library goes to stderr instead of corrupting the protocol stream.
         sys.stdout = sys.stderr
+        if ask_only:                             # started because a question is coming
+            start_loading()
         yield {}
 
     server = MCPServer("learntrade", instructions=INSTRUCTIONS, lifespan=lifespan, version=_version)

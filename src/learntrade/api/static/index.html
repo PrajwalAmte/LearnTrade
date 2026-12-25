@@ -1267,10 +1267,16 @@ $('rsForm').onsubmit = async e => {
 };
 
 /* ── Ask ──────────────────────────────────────────────────────────────────── */
-let ASK = null, CHAT = [], ASKING = null, ASK_LEVEL = store.get('lt.level', 'beginner');
+let ASK = null, ASKING = null, ASK_LEVEL = store.get('lt.level', 'beginner');
+/* The conversation outlives a reload, but not this browser tab. */
+let CHAT = (() => { try { return JSON.parse(sessionStorage.getItem('lt.chat')) || []; } catch (e) { return []; } })();
+function keepChat() { try { sessionStorage.setItem('lt.chat', JSON.stringify(CHAT.map(m => m.role === 'user' || m.done ? m : { ...m, stopped: true }))); } catch (e) {} }
+const pastTurns = () => CHAT.filter((m, i) => m.text && !m.error && !(CHAT[i + 1] || {}).error).map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', text: m.text })).slice(-8);
+/* Starts the AI tool while the question is still being typed. Nothing about the portfolio is sent. */
+const getReady = () => { if (!ASKING && assistant().id === 'claude') post('/ask/ready', { level: ASK_LEVEL, history: pastTurns() }).catch(() => {}); };
 /* Answers are drawn as text nodes: **bold**, bullets and paragraphs only, never as HTML. */
 function rich(text) {
-  const inline = t => t.split(/(\*\*[^*]+\*\*)/).filter(Boolean).map(x => /^\*\*[^*]+\*\*$/.test(x) ? el('b', { text: x.slice(2, -2) }) : x.replace(/`/g, ''));
+  const inline = t => t.split(/(\*\*[^*]+\*\*)/).filter(Boolean).map(x => /^\*\*[^*]+\*\*$/.test(x) ? el('b', { text: x.slice(2, -2) }) : x.replace(/`/g, '').replace(/(^|[\s(])\*(\S[^*]*)\*/g, '$1$2'));
   const out = []; let list = null, para = null;
   for (const raw of text.split('\n')) {
     const line = raw.trim(), b = line.match(/^[-*•]\s+(.*)/), n = line.match(/^\d+[.)]\s+(.*)/);
@@ -1307,10 +1313,10 @@ async function openAsk(question) {
   const on = ASK.assistants.filter(a => a.installed);
   $('askWho').hidden = on.length < 2; clear($('askWho')).append(...on.map(a => el('option', { value: a.id, text: a.name }))); $('askWho').value = who.id;
   if (question) { $('askText').value = question; history.replaceState(null, '', '#/ask'); }
-  drawAsk(); $('askText').focus();
+  drawAsk(); $('askText').focus(); getReady();
 }
 $('askWho').onchange = async () => { store.set('lt.askWho', $('askWho').value); await openAsk($('askText').value); if (!$('askMain').hidden) $('askWho').focus(); };
-for (const b of $('askLevel').querySelectorAll('button')) b.onclick = () => { ASK_LEVEL = b.dataset.level; store.set('lt.level', ASK_LEVEL); drawLevel(); };
+for (const b of $('askLevel').querySelectorAll('button')) b.onclick = () => { ASK_LEVEL = b.dataset.level; store.set('lt.level', ASK_LEVEL); drawLevel(); getReady(); };
 function drawLevel() { for (const b of $('askLevel').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.level === ASK_LEVEL)); }
 const noNext = t => t.replace(/\n?\**Next:[^\n]*$/, '');
 function drawAskBar() { drawLevel(); $('btnAskNew').hidden = !CHAT.length; $('btnAsk').textContent = ASKING ? 'Stop' : 'Ask'; }
@@ -1335,9 +1341,9 @@ function drawAsk() {
 }
 async function sendAsk(q) {
   q = (q || '').trim(); if (!q || ASKING) return;
-  const past = CHAT.filter((m, i) => m.text && !m.error && !(CHAT[i + 1] || {}).error).map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', text: m.text })).slice(-8);
+  const past = pastTurns();
   const a = { role: 'assistant', text: '', doing: 'Starting' };
-  CHAT.push({ role: 'user', text: q }, a); $('askText').value = ''; fitAsk();
+  CHAT.push({ role: 'user', text: q }, a); $('askText').value = ''; fitAsk(); keepChat();
   const ctl = ASKING = new AbortController(); drawAsk(); announce('Working on it');
   if (lostFocus()) $('askChat').focus({ preventScroll: true });      // the button that was pressed is gone
   const near = () => innerHeight + scrollY > document.body.scrollHeight - 160, down = () => scrollTo(0, document.body.scrollHeight); down();
@@ -1360,13 +1366,14 @@ async function sendAsk(q) {
   }
   if (ASKING === ctl) ASKING = null;
   if (!CHAT.includes(a)) return;
+  keepChat(); if (!a.next) getReady();       // after an answer it is still open; after Stop or an error it is not
   drawLastAsk(); announce(a.error || (a.stopped ? 'Stopped.' : 'Answer: ' + noNext(a.text).replace(/[*`#]/g, '')));
 }
 const fitAsk = () => { const t = $('askText'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 180) + 'px'; };
 $('askText').oninput = fitAsk;
 $('askText').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!ASKING) sendAsk($('askText').value); } };
 $('askForm').onsubmit = e => { e.preventDefault(); if (ASKING) ASKING.abort(); else sendAsk($('askText').value); };
-$('btnAskNew').onclick = () => { if (ASKING) ASKING.abort(); ASKING = null; CHAT = []; drawAsk(); $('askText').focus(); };
+$('btnAskNew').onclick = () => { if (ASKING) ASKING.abort(); ASKING = null; CHAT = []; keepChat(); drawAsk(); $('askText').focus(); getReady(); };
 
 route();
 </script>

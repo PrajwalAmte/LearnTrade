@@ -100,3 +100,32 @@ def test_ollama_uses_the_configured_address():
     assert c._base_url == "http://gpu-box:11434"
     c = r._build_client(SimpleNamespace(provider="ollama", model="llama3.1", base_url=None))
     assert c._base_url == "http://localhost:11434"
+
+
+def test_the_portfolio_says_each_thing_once(monkeypatch):
+    """An assistant reads all of it before it answers, so repeats and long decimals cost time."""
+    from learntrade import mcp_server
+
+    def call(position, state_text, *more, action=None, withheld=False):
+        return {"action": action, "position": position, "action_withheld": withheld, "levels": "Buy zone 90–95",
+                "confidence": "proven" if action else "na",
+                "reasons": [f"{state_text}: price 100, buy zone 90 to 95, sell zone 110 to 115.",
+                            "It is 30% of your portfolio, so a fall here would hurt more than most.", *more]}
+    analysts = "Analysts: 9 of 12 rate it buy."
+    signals = {"overall": {"action": None, "position": "Mid-range", "reason": "Long term: usual.",
+                           "action_withheld": True},
+               "price": 100.123456, "trend": "up",
+               "horizons": {"short": call("Mid-range", "Between the zones", analysts),
+                            "swing": call("Low", "In the buy zone", analysts, action="Add"),
+                            "long": call("High", "In the sell zone", analysts, withheld=True)}}
+    row = {"name": "AAA", "weight": 0.123456789, "value": 123456.789, "pnl": -0.0, "note": None,
+           "signals": signals}
+    monkeypatch.setattr(mcp_server, "_call", lambda fn, *a: {"ready": True, "holdings": [row], "facts": []})
+    h = mcp_server.tool_portfolio()["holdings"][0]
+    assert h["weight"] == 0.1235 and h["value"] == 123457 and "note" not in h
+    s = h["signals"]
+    assert s["price"] == 100.12 and s["overall"]["action_withheld"] and "action" not in s["overall"]
+    assert s["horizons"]["short"] == {"position": "Mid-range", "levels": "Buy zone 90–95"}
+    assert s["horizons"]["swing"]["action"] == "Add" and s["horizons"]["swing"]["confidence"] == "proven"
+    assert s["horizons"]["long"]["action_withheld"] and "action" not in s["horizons"]["long"]
+    assert s["notes"] == [analysts]

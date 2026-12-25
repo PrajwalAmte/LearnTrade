@@ -17,9 +17,14 @@ from learntrade import ask as asking
 from learntrade.portfolio.book import save_holdings
 from learntrade.portfolio.resolve import Holding
 
+# Like the real ones: Claude Code answers each line and waits for the next, Codex reads to the end once.
 FAKE = """import json, os, sys, time
-seen = {{"args": sys.argv[1:], "cwd": os.listdir("."), "env": dict(os.environ), "prompt": sys.stdin.read()}}
-open({log!r}, "w").write(json.dumps(seen))
+asked = []
+for text in (sys.stdin if {lines} else [sys.stdin.read()]):
+    asked.append(json.loads(text)["message"]["content"] if {lines} else text)
+    seen = {{"args": sys.argv[1:], "cwd": os.listdir("."), "env": dict(os.environ), "prompt": asked[-1],
+            "asked": asked, "pid": os.getpid()}}
+    open({log!r}, "w").write(json.dumps(seen))
 {body}
 """
 CLAUDE_SAYS = [
@@ -52,7 +57,7 @@ def fake(tmp_path, monkeypatch):
     def install(name, lines=(), body=""):
         body = body or f"for l in {list(lines)!r}: print(json.dumps(l), flush=True)"
         script = folder / f"{name}.py"
-        script.write_text(FAKE.format(log=str(log), body=body))
+        script.write_text(FAKE.format(log=str(log), body=f"    {body}", lines=name == "claude"))
         path = folder / name                        # Python's own path may contain spaces
         path.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n')
         path.chmod(0o755)
@@ -114,7 +119,8 @@ def test_codex_is_locked_down_and_its_answer_is_read(fake, tmp_path):
     ([{"type": "result", "subtype": "error_during_execution", "is_error": True,
        "result": "You've hit your limit"}], "", "plan's limit"),
     ((), "sys.stderr.write('unknown option --tools'); sys.exit(1)", "unknown option --tools"),
-    ((), "pass", "gave no answer"),
+    ((), "break", "gave no answer"),
+    ([{"type": "result", "subtype": "success", "is_error": False, "result": ""}], "", "gave no answer"),
 ])
 def test_failures_are_explained(fake, tmp_path, lines, body, expected):
     fake("claude", lines, body)
@@ -161,6 +167,91 @@ def test_stopping_or_running_too_long_ends_the_tool(fake, tmp_path, monkeypatch)
     assert gone() and time.time() - start < 10
 
 
+# ── Staying open between questions ───────────────────────────────────────────
+
+ANSWER = "It costs **₹208** in tax."
+
+
+def turns(*texts):
+    return [{"role": "assistant" if i % 2 else "user", "text": t} for i, t in enumerate(texts)]
+
+
+def test_one_tool_answers_a_whole_conversation(fake, tmp_path):
+    seen = fake("claude", CLAUDE_SAYS)
+
+    async def talk():
+        keeper = asking.Keeper()
+
+        async def say(question, *before, level="beginner"):
+            async for e in asking.ask(question, tmp_path, history=turns(*before), keep=keeper, level=level):
+                last = e
+            assert last["type"] == "answer", last
+            return seen()
+
+        assert await keeper.ready(tmp_path)
+        started = keeper._held.proc.pid
+        first = await say("One?")
+        assert first["pid"] == started and first["asked"] == ["The user now asks:\nOne?"]
+        second = await say("Two?", "One?", ANSWER)
+        assert second["pid"] == started and second["asked"][-1] == "Two?"      # it knows the rest
+
+        (tmp_path / "portfolio").mkdir()
+        (tmp_path / "portfolio" / "holdings.json").write_text("{}")            # new holdings
+        third = await say("Three?", "One?", ANSWER, "Two?", ANSWER)
+        assert third["pid"] != started and len(third["asked"]) == 1
+        assert "User: One?" in third["prompt"] and third["prompt"].endswith("Three?")
+
+        fresh = await say("Something else?")                                   # Start over was pressed
+        assert fresh["pid"] != third["pid"] and "One?" not in fresh["prompt"]
+        brief = await say("And?", "Something else?", ANSWER, level="experienced")
+        assert brief["pid"] != fresh["pid"]                                    # other instructions
+
+        os.kill(brief["pid"], 9)                                               # it quits while waiting
+        await asyncio.sleep(0.2)
+        again = await say("Still there?", "And?", ANSWER, level="experienced")
+        assert again["pid"] != brief["pid"] and "User: And?" in again["prompt"]
+        await keeper.close()
+        with pytest.raises(ProcessLookupError):
+            os.kill(again["pid"], 0)
+
+    asyncio.run(talk())
+
+
+def test_a_tool_that_quits_when_asked_is_started_again_once(fake, tmp_path):
+    log = tmp_path / "starts"
+    fake("claude", body=f"n = open({str(log)!r}, 'a').write('x') and len(open({str(log)!r}).read()); "
+                        f"n == 1 and sys.exit(1); print(json.dumps({CLAUDE_SAYS[-1]!r}), flush=True)")
+
+    async def talk():
+        keeper = asking.Keeper()
+        await keeper.ready(tmp_path)
+        events = [e async for e in asking.ask("Hello?", tmp_path, keep=keeper)]
+        await keeper.close()
+        return events
+    assert asyncio.run(talk())[-1]["text"] == ANSWER and log.read_text() == "xx"
+
+
+def test_a_waiting_tool_is_closed_after_a_while_and_after_stop(fake, tmp_path, monkeypatch):
+    fake("claude", CLAUDE_SAYS)
+    monkeypatch.setattr(asking, "IDLE", 0.3)
+
+    async def wait():
+        keeper = asking.Keeper()
+        await keeper.ready(tmp_path)
+        proc = keeper._held.proc
+        await asyncio.sleep(1)
+        assert keeper._held is None and proc.returncode is not None
+
+        monkeypatch.setattr(asking, "IDLE", 60)
+        await keeper.ready(tmp_path)
+        proc = keeper._held.proc
+        answer = asking.ask("Hello?", tmp_path, keep=keeper)
+        assert [(await answer.__anext__())["type"] for _ in range(2)] == ["doing", "text"]
+        await answer.aclose()
+        assert keeper._held is None and proc.returncode is not None
+    asyncio.run(wait())
+
+
 # ── The page's routes ────────────────────────────────────────────────────────
 
 @pytest.fixture
@@ -173,7 +264,8 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "get_config", lambda: cfg)
     save_holdings(cfg.workspace.data_dir, [Holding("AAA Limited", 10, 100, id="XNSE:AAA", kind="stock",
                                                    asset_class="Indian stocks")], "test")
-    return TestClient(create_app())
+    with TestClient(create_app()) as page:                # "with" also closes the AI tool afterwards
+        yield page
 
 
 def test_the_page_streams_an_answer(client, fake):
@@ -186,10 +278,23 @@ def test_the_page_streams_an_answer(client, fake):
     assert r.status_code == 200 and events[-1]["type"] == "answer"
 
 
+def test_the_page_keeps_the_tool_open(client, fake):
+    seen = fake("claude", CLAUDE_SAYS)
+    assert client.post("/api/app/ask/ready", json={}).json() == {"ready": True}
+    client.post("/api/app/ask", json={"question": "One?"})
+    first = seen()["pid"]
+    history = turns("One?", ANSWER)
+    assert client.post("/api/app/ask/ready", json={"history": history}).json() == {"ready": True}
+    client.post("/api/app/ask", json={"question": "Two?", "history": history})
+    assert seen()["pid"] == first and seen()["asked"][-1] == "Two?"
+
+
 def test_other_websites_cannot_ask(client, fake):
     fake("claude", CLAUDE_SAYS)
     r = client.post("/api/app/ask", content='{"question": "hi"}', headers={"content-type": "text/plain"})
     assert r.status_code in (415, 422)
+    r = client.post("/api/app/ask/ready", content="{}", headers={"content-type": "text/plain"})
+    assert r.status_code in (415, 422)                    # nor start the tool
     pre = client.options("/api/app/ask", headers={
         "origin": "https://elsewhere.example", "access-control-request-method": "POST",
         "access-control-request-headers": "content-type"})

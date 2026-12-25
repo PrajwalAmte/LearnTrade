@@ -145,7 +145,8 @@ LearnTrade has no AI of its own. It uses the AI tool you already have, under you
 2. Open a terminal and sign in once: type `claude`, or `codex login`.
 3. Open **Ask** and press **Turn on Ask**.
 
-- **What is sent:** your question, the conversation so far, and the holdings, values and tax figures looked up to answer it. They go to Anthropic (Claude Code) or OpenAI (Codex) under your account, and count towards your plan. Nothing is sent until you ask.
+- **What is sent:** your question, the conversation so far, and the holdings, values and tax figures looked up to answer it. They go to Anthropic (Claude Code) or OpenAI (Codex) under your account, and count towards your plan. None of it is sent until you ask.
+- **Speed:** opening Ask starts Claude Code in the background, and it stays open for ten minutes after your last question (it uses about 400 MB of memory meanwhile), so follow-up questions are answered sooner. It starts afresh when your holdings, prices, limits or notes change. Codex starts again for each question. The conversation stays in the browser tab, also after a reload, until you press **Start over** or close the tab.
 - **What it can do:** only look things up in LearnTrade. It cannot trade, change your portfolio or notes, open your files, run commands or browse the web. News searches go through LearnTrade and send only the company's name.
 - **What it is told not to do:** tell you to buy or sell, or predict a price. LearnTrade has not found a rule that predicts well enough, so it lays out the tax, cost, size, overlap and your own reasons, and leaves the decision to you.
 - AI answers can be wrong. The same figures are on **My portfolio** without any AI, so you can check them there.

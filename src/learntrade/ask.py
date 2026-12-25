@@ -8,7 +8,11 @@ web, place an order or change your portfolio.
 
 What leaves the computer: the question, the conversation so far, and the figures the assistant looks
 up to answer it (holdings, values, tax lots). They go to the assistant's maker under your account and
-count towards your plan. Nothing is sent until a question is asked.
+count towards your plan. None of it is sent until a question is asked.
+
+Starting the tool and looking things up again took longer than some answers, so the page keeps
+Claude Code open between questions (``Keeper``). It is closed after ten quiet minutes, and replaced
+when the holdings, prices or notes change, so an answer never rests on figures from before that.
 """
 
 from __future__ import annotations
@@ -23,7 +27,9 @@ import signal
 import sys
 import tempfile
 from collections.abc import AsyncIterator
+from contextlib import suppress
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +37,9 @@ logger = logging.getLogger(__name__)
 
 TIMEOUT = 240                  # seconds for one answer
 MAX_QUESTION, MAX_TURN, MAX_TURNS = 2000, 4000, 8
+IDLE = 600                     # seconds an assistant stays open waiting for the next question
+LONG_CHAT = 30                 # turns after which a fresh one starts, with the last few turns
+Said = list[tuple[str, str]]            # the conversation so far: ("user" or "assistant", text)
 
 
 @dataclass(frozen=True)
@@ -152,7 +161,8 @@ def _command(assistant: str, path: str, data_dir: Path, rules: str) -> list[str]
     command, args, env = _tools_command(data_dir)
     if assistant == "claude":
         servers = {"mcpServers": {"learntrade": {"command": command, "args": args, "env": env}}}
-        return [path, "--print", "--output-format", "stream-json", "--verbose",
+        return [path, "--print", "--input-format", "stream-json", "--output-format", "stream-json",
+                "--verbose",
                 "--include-partial-messages", "--no-session-persistence",
                 "--system-prompt", rules,
                 "--tools", "",                          # none of its own: no files, shell or web
@@ -181,9 +191,9 @@ def _environment() -> dict[str, str]:
             if k not in _NESTED and not (k.startswith("LEARNTRADE_") and k.endswith("_KEY"))}
 
 
-def _prompt(question: str, history: list[dict[str, str]]) -> str:
-    turns = [f"{'User' if t.get('role') == 'user' else 'You'}: {str(t.get('text') or '')[:MAX_TURN]}"
-             for t in history[-MAX_TURNS:]]
+def _prompt(question: str, said: Said) -> str:
+    turns = [f"{'User' if role == 'user' else 'You'}: {text[:MAX_TURN]}"
+             for role, text in said[-MAX_TURNS:]]
     before = "The conversation so far:\n\n" + "\n\n".join(turns) + "\n\n" if turns else ""
     return f"{before}The user now asks:\n{question}"
 
@@ -252,6 +262,166 @@ def _friendly(message: str, a: Assistant) -> str:
     return f"{a.name} could not answer: {message[:400]}"
 
 
+# ── A running assistant ──────────────────────────────────────────────────────
+
+
+class _Running:
+    """One started assistant and the conversation it remembers."""
+
+    def __init__(self, assistant: str, path: str, data_dir: Path, level: str) -> None:
+        self.assistant, self.data_dir = assistant, data_dir
+        self.key = (assistant, path, str(data_dir), level)
+        self.rules = f"{RULES}\n{_LEVELS.get(level, _LEVELS['beginner'])}\n"
+        self.command = _command(assistant, path, data_dir, self.rules)
+        self.said: Said = []
+        self.figures: Any = None                    # the state of the data after its last answer
+        self.proc: asyncio.subprocess.Process | None = None
+
+    async def start(self) -> None:
+        self._empty = tempfile.TemporaryDirectory(prefix="learntrade-ask-")
+        self._errors = tempfile.TemporaryFile()     # noqa: SIM115  (closed in close)
+        self._loop = asyncio.get_running_loop()
+        try:
+            self.proc = await asyncio.create_subprocess_exec(
+                *self.command, cwd=self._empty.name, env=_environment(),
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=self._errors,
+                start_new_session=True, limit=16 * 1024 * 1024)
+        except OSError:
+            await self.close()
+            raise
+
+    def alive(self) -> bool:
+        return (self.proc is not None and self.proc.returncode is None
+                and self._loop is asyncio.get_running_loop())
+
+    async def send(self, question: str, said: Said) -> None:
+        assert self.proc and self.proc.stdin
+        text = question if self.said else _prompt(question, said)
+        if self.assistant == "claude":
+            text = json.dumps({"type": "user", "message": {"role": "user", "content": text}}) + "\n"
+        else:                                       # it has no separate place for instructions
+            text = f"{self.rules}\n---\n\n{text}"
+        with suppress(BrokenPipeError, ConnectionResetError):    # it already quit and will say why
+            self.proc.stdin.write(text.encode())
+            await self.proc.stdin.drain()
+        if self.assistant != "claude":
+            self.proc.stdin.close()
+
+    async def events(self) -> AsyncIterator[dict[str, Any]]:
+        """What it prints, up to and including its answer or error."""
+        assert self.proc and self.proc.stdout
+        read = read_claude if self.assistant == "claude" else read_codex
+        last = None
+        async for raw in self.proc.stdout:
+            try:
+                line = json.loads(raw)
+            except ValueError:
+                continue
+            for event in read(line) if isinstance(line, dict) else []:
+                if event["type"] not in ("answer", "error"):
+                    yield event
+                elif self.assistant == "claude":    # it stays open for the next question
+                    yield event
+                    return
+                else:                               # Codex may correct itself until it quits
+                    last = event
+        if last:
+            yield last
+
+    async def complaint(self) -> str:
+        """The end of what a tool that quit wrote about why."""
+        if self.proc:
+            with suppress(TimeoutError):            # an empty answer does not mean that it quit
+                await asyncio.wait_for(self.proc.wait(), 2)
+        self._errors.seek(0)
+        return self._errors.read().decode(errors="replace").strip()[-400:]
+
+    async def close(self) -> None:
+        if self.proc:
+            _stop(self.proc)
+            if self._loop is asyncio.get_running_loop():
+                await self.proc.wait()
+        self._errors.close()
+        self._empty.cleanup()
+
+
+def _figures(data_dir: Path) -> tuple[Any, ...]:
+    """Changes whenever the prices, holdings, trades, notes or limits do, and with the date."""
+    root, out = Path(data_dir), [date.today()]
+    for name in ("learntrade.duckdb", "learntrade.duckdb.wal", "portfolio/holdings.json",
+                 "portfolio/trades.json", "portfolio/theses.json", "portfolio/decisions.json",
+                 "portfolio/policy.toml"):
+        try:
+            info = (root / name).stat()
+            out.append((info.st_mtime_ns, info.st_size))
+        except OSError:
+            out.append(None)
+    return tuple(out)
+
+
+class Keeper:
+    """
+    Holds one Claude Code open between the page's questions. ``ready`` starts it before the first
+    question. ``ask(..., keep=keeper)`` uses it if it remembers exactly the conversation on the page
+    and the figures it looked up are still current; otherwise it is closed and a new one starts.
+    Codex cannot wait for a question this way, so it is started for each one.
+    """
+
+    def __init__(self) -> None:
+        self._held: _Running | None = None
+        self._timer: asyncio.Task[None] | None = None
+
+    async def ready(self, data_dir: Path, level: str = "beginner",
+                    said: Said | None = None) -> bool:
+        path = find("claude")
+        if path is None:
+            return False
+        new = _Running("claude", path, data_dir, level)
+        held = await self.take(new.key, said or [])
+        if held is None:
+            try:
+                await new.start()
+            except OSError:
+                return False                        # asking will explain it
+        await self.hold(held or new)
+        return True
+
+    async def take(self, key: tuple[str, ...], said: Said) -> _Running | None:
+        """The assistant that is open, if it can answer the next question of this conversation."""
+        held, self._held = self._held, None
+        if self._timer:
+            self._timer.cancel()
+            self._timer = None
+        if held is None:
+            return None
+        # The page sends only the last few turns.
+        same = not held.said or (held.said[-MAX_TURNS:] == said[-MAX_TURNS:]
+                                 and len(held.said) < LONG_CHAT
+                                 and held.figures == _figures(held.data_dir))
+        if held.alive() and held.key == key and same:
+            return held
+        await held.close()
+        return None
+
+    async def hold(self, running: _Running) -> None:
+        await self.close()
+        self._held = running
+        self._timer = asyncio.create_task(self._close_when_idle())
+
+    async def _close_when_idle(self) -> None:
+        await asyncio.sleep(IDLE)
+        self._timer = None
+        await self.close()
+
+    async def close(self) -> None:
+        held, self._held = self._held, None
+        if self._timer:
+            self._timer.cancel()
+            self._timer = None
+        if held:
+            await held.close()
+
+
 def _stop(proc: asyncio.subprocess.Process) -> None:
     """Stop the assistant and the tools it started."""
     if proc.returncode is not None:
@@ -266,12 +436,13 @@ def _stop(proc: asyncio.subprocess.Process) -> None:
 
 
 async def ask(question: str, data_dir: Path, assistant: str = "claude",
-              history: list[dict[str, str]] | None = None,
-              level: str = "beginner") -> AsyncIterator[dict[str, Any]]:
+              history: list[dict[str, str]] | None = None, level: str = "beginner",
+              keep: Keeper | None = None) -> AsyncIterator[dict[str, Any]]:
     """
     Ask one question. Yields, in order: ``doing`` (what it is looking up), ``text`` (pieces of the
     answer as they are written; a later ``doing`` means they were only a note to itself), then
     ``answer`` with the full text and ``follow_ups``, or ``error`` with a message.
+    With ``keep`` the assistant stays open for the next question.
     """
     a = ASSISTANTS.get(assistant)
     question = question.strip()[:MAX_QUESTION]
@@ -286,61 +457,60 @@ async def ask(question: str, data_dir: Path, assistant: str = "claude",
         yield {"type": "error", "message": f"{a.name} is not installed on this computer. "
                f"See {a.website}."}
         return
+    if assistant != "claude":
+        keep = None
 
-    rules = f"{RULES}\n{_LEVELS.get(level, _LEVELS['beginner'])}\n"
-    prompt = _prompt(question, history or [])
-    if assistant == "codex":                        # it has no separate place for instructions
-        prompt = f"{rules}\n---\n\n{prompt}"
-    read = read_claude if assistant == "claude" else read_codex
-
-    with tempfile.TemporaryDirectory(prefix="learntrade-ask-") as empty, \
-            tempfile.TemporaryFile() as errors:
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                *_command(assistant, path, data_dir, rules), cwd=empty, env=_environment(),
-                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=errors,
-                start_new_session=True, limit=16 * 1024 * 1024)
-        except OSError as exc:
-            yield {"type": "error", "message": f"{a.name} is installed but could not be started "
-                   f"({exc.strerror}). Reinstall it: {a.website}."}
-            return
-        answer: str | None = None
-        failed: str | None = None
-        try:
-            assert proc.stdin and proc.stdout
-            yield {"type": "doing", "text": f"Starting {a.name}"}
-            async with asyncio.timeout(TIMEOUT):
+    said = [(str(t.get("role")), str(t.get("text") or "")) for t in history or []]
+    new = _Running(assistant, path, data_dir, level)
+    running = await keep.take(new.key, said) if keep else None
+    waiting = running is not None                   # open already, so it may have died unseen
+    if running is None:
+        running = new
+    answer = failed = None
+    try:
+        while True:
+            if running.proc is None:
+                yield {"type": "doing", "text": f"Starting {a.name}"}
                 try:
-                    proc.stdin.write(prompt.encode())
-                    await proc.stdin.drain()
-                except (BrokenPipeError, ConnectionResetError):
-                    pass                            # it already quit; its message explains why
-                proc.stdin.close()
-                async for raw in proc.stdout:
-                    try:
-                        line = json.loads(raw)
-                    except ValueError:
-                        continue
-                    for event in read(line) if isinstance(line, dict) else []:
+                    await running.start()
+                except OSError as exc:
+                    yield {"type": "error", "message": f"{a.name} is installed but could not be "
+                           f"started ({exc.strerror}). Reinstall it: {a.website}."}
+                    return
+            else:
+                yield {"type": "doing", "text": "Thinking"}
+            heard = False
+            try:
+                async with asyncio.timeout(TIMEOUT):
+                    await running.send(question, said)
+                    async for event in running.events():
+                        heard = True
                         if event["type"] == "answer":
                             answer = event["text"]
                         elif event["type"] == "error":
                             failed = event["message"]
                         else:
                             yield event
-                await proc.wait()
-        except TimeoutError:
-            failed = f"No answer after {TIMEOUT // 60} minutes, so it was stopped."
-        finally:
-            _stop(proc)
-            await proc.wait()
+            except TimeoutError:
+                failed, heard = f"No answer after {TIMEOUT // 60} minutes, so it was stopped.", True
+            if heard or not waiting:
+                break
+            await running.close()
+            running, waiting = new, False
 
         if answer and not failed:
             text, follow_ups = split_follow_ups(answer)
+            if keep:
+                running.said = [*said, ("user", question), ("assistant", text)]
+                running.figures = _figures(data_dir)
+                await keep.hold(running)
+                running = None
             yield {"type": "answer", "text": text, "follow_ups": follow_ups}
             return
         if not failed:
-            errors.seek(0)
-            failed = errors.read().decode(errors="replace").strip()[-400:] or "It gave no answer."
+            failed = await running.complaint() or "It gave no answer."
         logger.warning("%s failed: %s", a.name, failed)
         yield {"type": "error", "message": _friendly(failed, a)}
+    finally:
+        if running is not None and running.proc is not None:
+            await running.close()

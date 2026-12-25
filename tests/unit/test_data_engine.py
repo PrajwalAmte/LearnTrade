@@ -171,3 +171,28 @@ def test_pull_includes_market_benchmark_but_not_in_universe(store: PITStore) -> 
         "SELECT DISTINCT instrument_id FROM observations WHERE kind='bar'").fetchall()}
     assert "XNYS:SPY" in ids
     assert "XNYS:SPY" not in {str(i) for i in store.get_universe("XNYS", now)}
+
+
+def test_news_sources_are_asked_at_the_same_time_and_one_may_fail(store: PITStore) -> None:
+    import threading
+
+    together = threading.Barrier(3, timeout=5)      # breaks unless all three are running at once
+
+    class News(StubProvider):
+        def __init__(self, provider_id: str, should_fail: bool = False) -> None:
+            super().__init__(provider_id, 2, should_fail)
+            self.capabilities = {"news"}
+
+        def fetch(self, request: FetchRequest) -> Iterable[Observation]:
+            together.wait()
+            return super().fetch(request)
+
+    cfg = _config_with_instruments("AAA")
+    cfg.data = DataConfig(providers=DataProvidersConfig(news=["one", "two", "three"]))
+    engine = DataEngine(cfg, store)
+    sources = {"one": News("one"), "two": News("two", should_fail=True), "three": News("three")}
+    engine._registry = MagicMock(get=sources.get)
+    now = datetime.now(tz=UTC)
+    out = engine.pull(datetime(2024, 1, 1, tzinfo=UTC), now, ["XNYS"], {"news"}, {InstrumentId("XNYS:AAA")})
+    assert [(r.provider_id, r.observations_added, r.error) for r in out.results] == [
+        ("one", 2, None), ("two", 0, "provider failed"), ("three", 2, None)]
