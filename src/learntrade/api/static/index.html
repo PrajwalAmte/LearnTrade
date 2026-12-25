@@ -8,35 +8,38 @@
 <style>
 /* ── Design tokens ─────────────────────────────────────────────────────────── */
 :root{
-  --bg:#f4f5f8;--surface:#fff;--surface2:#f8f9fb;--ink:#141b24;--ink2:#3a4654;--muted:#667385;--line:#e4e8ee;--line2:#d3d9e2;
-  --accent:#2f62e8;--accent-ink:#fff;--accent-soft:#e8eefe;
+  --bg:#f4f5f8;--surface:#fff;--surface2:#f8f9fb;--ink:#141b24;--ink2:#3a4654;--muted:#5a6677;--line:#e4e8ee;--line2:#d3d9e2;--field:#7f8b9b;
+  --accent:#2b5de0;--accent-ink:#fff;--accent-soft:#e8eefe;
   --good:#0f7a55;--good-soft:#dcf4e9;--bad:#b3261e;--bad-soft:#fde3e0;--warn:#8a5a00;--warn-soft:#fff2d0;
   --shadow:0 1px 2px rgba(16,24,40,.05),0 1px 3px rgba(16,24,40,.06);
   --radius:14px;--radius-sm:9px;
   --c1:#2f62e8;--c2:#12a37a;--c3:#e0a31a;--c4:#c9506f;--c5:#7a5af8;--c6:#4aa3c7;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
-  --bg:#0d1117;--surface:#151b23;--surface2:#1a2129;--ink:#e7ecf2;--ink2:#c3ccd7;--muted:#8d9aa8;--line:#252e39;--line2:#323d4a;
+  --bg:#0d1117;--surface:#151b23;--surface2:#1a2129;--ink:#e7ecf2;--ink2:#c3ccd7;--muted:#8d9aa8;--line:#252e39;--line2:#323d4a;--field:#667587;
   --accent:#6b9bff;--accent-ink:#0b1220;--accent-soft:#1a2740;
   --good:#3ecf9a;--good-soft:#123a2d;--bad:#ff8f86;--bad-soft:#3e1b18;--warn:#f2c75f;--warn-soft:#352b10;
   --shadow:0 1px 2px rgba(0,0,0,.4);
   --c1:#6b9bff;--c2:#3ecf9a;--c3:#f2c75f;--c4:#f08aa5;--c5:#a994ff;--c6:#7cc4e0;
 }}
 :root[data-theme="dark"]{
-  --bg:#0d1117;--surface:#151b23;--surface2:#1a2129;--ink:#e7ecf2;--ink2:#c3ccd7;--muted:#8d9aa8;--line:#252e39;--line2:#323d4a;
+  --bg:#0d1117;--surface:#151b23;--surface2:#1a2129;--ink:#e7ecf2;--ink2:#c3ccd7;--muted:#8d9aa8;--line:#252e39;--line2:#323d4a;--field:#667587;
   --accent:#6b9bff;--accent-ink:#0b1220;--accent-soft:#1a2740;
   --good:#3ecf9a;--good-soft:#123a2d;--bad:#ff8f86;--bad-soft:#3e1b18;--warn:#f2c75f;--warn-soft:#352b10;
   --shadow:0 1px 2px rgba(0,0,0,.4);
   --c1:#6b9bff;--c2:#3ecf9a;--c3:#f2c75f;--c4:#f08aa5;--c5:#a994ff;--c6:#7cc4e0;
 }
 *{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%}
+html{-webkit-text-size-adjust:100%;scroll-padding-top:68px}   /* keeps what has the focus clear of the bar at the top */
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-variant-numeric:tabular-nums}
 h1,h2,h3{margin:0;line-height:1.25;letter-spacing:-.01em}
 h1{font-size:24px}h2{font-size:17px}h3{font-size:15px}
 p{margin:0}
 a{color:var(--accent)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+main:focus,main>section:focus,.chat:focus{outline:none}   /* these take the focus only so that reading carries on from there */
+::placeholder{color:var(--muted);opacity:1}
+summary{padding:3px 0}
 [hidden]{display:none!important}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .skip{position:absolute;left:-999px;top:8px;background:var(--surface);padding:8px 12px;border-radius:8px;z-index:100}
@@ -61,7 +64,7 @@ a{color:var(--accent)}
 .icon-btn{border:1px solid var(--line);background:var(--surface);border-radius:99px;width:34px;height:34px;display:grid;place-items:center;color:var(--ink2);cursor:pointer;padding:0}
 .icon-btn:hover{border-color:var(--line2)}
 .slim{display:flex;gap:10px;align-items:center;justify-content:space-between;background:var(--surface2);border:1px solid var(--line);border-radius:var(--radius-sm);padding:7px 12px;font-size:13px;color:var(--muted);margin-bottom:16px}
-.slim button{border:0;background:none;color:var(--muted);cursor:pointer;font-size:18px;line-height:1;padding:0 4px}
+.slim button{border:0;background:none;color:var(--muted);cursor:pointer;font-size:18px;line-height:1;padding:0;min-width:28px;min-height:28px;flex:none}
 @media(max-width:640px){
   .top-in{padding:8px 12px;gap:8px}.brand{font-size:16px}.brand .ic{width:20px;height:20px}
   .nav{margin-left:0;gap:2px}.nav a{padding:6px 10px;font-size:13.5px}
@@ -73,6 +76,7 @@ a{color:var(--accent)}
   .kpis{grid-template-columns:1fr 1fr}.kpis .kpi:last-child{grid-column:1/-1}.kpi{padding:12px 14px}.kpi .v{font-size:22px}
   h1{font-size:22px}
 }
+@media(max-width:380px){.brand{font-size:0;gap:0}}   /* only the picture: the name would push the page sideways when zoomed in */
 footer{max-width:1040px;margin:0 auto;padding:6px 16px 36px;color:var(--muted);font-size:12.5px;text-align:center}
 
 /* ── Building blocks ───────────────────────────────────────────────────────── */
@@ -89,12 +93,13 @@ footer{max-width:1040px;margin:0 auto;padding:6px 16px 36px;color:var(--muted);f
 .btn.sm{padding:6px 10px;font-size:13px}
 .btn:disabled{opacity:.5;cursor:default}
 .btn.link{border:0;background:none;color:var(--accent);padding:4px 0}
-label{display:block;font-size:12.5px;font-weight:700;color:var(--muted);margin:0 0 5px;text-transform:uppercase;letter-spacing:.04em}
-select,input[type=text],input[type=search],textarea{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line2);border-radius:var(--radius-sm);padding:9px 11px;width:100%}
+label,.lbl{display:block;font-size:12.5px;font-weight:700;color:var(--muted);margin:0 0 5px;text-transform:uppercase;letter-spacing:.04em}
+select,input[type=text],input[type=search],textarea{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--field);border-radius:var(--radius-sm);padding:9px 11px;width:100%}
 textarea{min-height:92px;resize:vertical}
 .seg{display:inline-flex;border:1px solid var(--line2);border-radius:var(--radius-sm);overflow:hidden;background:var(--surface)}
 .seg button{font:inherit;font-size:14px;font-weight:600;border:0;background:none;color:var(--ink2);padding:9px 13px;cursor:pointer}
 .seg button+button{border-left:1px solid var(--line2)}
+.seg button:focus-visible,.tabs button:focus-visible{outline-offset:-4px;outline-color:currentColor}   /* the box around them would cut an outer ring off */
 .seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
 .chip{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;background:var(--surface2);border:1px solid var(--line);color:var(--ink2)}
 .chip.good{background:var(--good-soft);border-color:transparent;color:var(--good)}
@@ -110,7 +115,8 @@ textarea{min-height:92px;resize:vertical}
 .callout.warn{background:var(--warn-soft);border-color:transparent;color:var(--warn)}
 .callout.bad{background:var(--bad-soft);border-color:transparent;color:var(--bad)}
 .callout .ic{margin-top:2px}
-.tip{display:inline-grid;place-items:center;width:15px;height:15px;border-radius:50%;background:var(--line);color:var(--muted);font-size:10px;font-weight:700;cursor:help;vertical-align:1px;margin-left:4px;position:relative}
+.tip{display:inline-grid;place-items:center;width:15px;height:15px;border-radius:50%;background:var(--line);color:var(--ink2);font-size:10px;font-weight:700;cursor:help;vertical-align:1px;margin-left:6px;position:relative}
+.tip::before{content:"";position:absolute;inset:-5px}   /* easier to hit than it looks */
 .tip:hover::after,.tip:focus::after{content:attr(data-tip);position:absolute;z-index:30;left:50%;top:135%;transform:translateX(-50%);text-align:left;width:230px;background:var(--ink);color:var(--bg);padding:8px 10px;border-radius:8px;font-size:12px;font-weight:500;line-height:1.4;text-transform:none;letter-spacing:0}
 .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
 .fact{background:var(--surface2);border:1px solid var(--line);border-radius:var(--radius-sm);padding:10px 12px}
@@ -135,7 +141,7 @@ textarea{min-height:92px;resize:vertical}
 .opt{display:flex;flex-direction:column;gap:8px;cursor:pointer;transition:border-color .15s,transform .15s}
 .opt:hover{border-color:var(--accent);transform:translateY(-1px)}
 .opt .ic{width:26px;height:26px;color:var(--accent)}
-.opt h3{font-size:16px}
+.opt h2{font-size:16px}
 .opt p{color:var(--muted);font-size:13.5px;flex:1}
 
 /* ── Stocks list ───────────────────────────────────────────────────────────── */
@@ -150,7 +156,8 @@ textarea{min-height:92px;resize:vertical}
 .tablewrap{overflow-x:auto}
 table{width:100%;border-collapse:collapse}
 th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:700;text-align:left;padding:10px 10px;border-bottom:1px solid var(--line);white-space:nowrap;background:var(--surface);position:sticky;top:0}
-th button{all:unset;cursor:pointer;display:inline-flex;gap:4px;align-items:center}
+th button{all:unset;cursor:pointer;display:inline-flex;gap:4px;align-items:center;min-width:24px;padding:4px 0;margin:-4px 0}
+th.num button{justify-content:flex-end}
 th button:hover{color:var(--ink)}
 th[aria-sort] button{color:var(--ink)}
 td{padding:11px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
@@ -159,6 +166,10 @@ tr.link{cursor:pointer}
 tr.link:hover td{background:var(--surface2)}
 td.num,th.num{text-align:right}
 .sym{font-weight:700}
+a.sym,a.idea{color:inherit;text-decoration:none}
+td a.sym{display:inline-block;padding:3px 0;margin:-3px 0}
+tr.link:hover a.sym,.idea:hover .sym{text-decoration:underline}
+tr.link:focus-within td{background:var(--surface2)}
 .sub{font-size:12.5px;color:var(--muted);max-width:34ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pb{display:flex;align-items:center;gap:7px;min-width:92px}
 .pb .t{flex:1;height:7px;border-radius:5px;background:var(--line);overflow:hidden}
@@ -175,7 +186,7 @@ td.num,th.num{text-align:right}
   table.rt td.rk{display:none}
   table.rt td.num{text-align:left}
   table.rt td[data-label]::before{content:attr(data-label);display:block;font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.02em;margin-bottom:1px;white-space:nowrap}
-  tr.link:hover td{background:none}
+  tr.link:hover td,tr.link:focus-within td{background:none}
 }
 
 /* ── Stock page ────────────────────────────────────────────────────────────── */
@@ -229,10 +240,11 @@ details.why ul{margin:6px 0 0 18px;padding:0}
 .news{padding-left:18px;margin:0}
 
 /* ── Portfolio ─────────────────────────────────────────────────────────────── */
-.drop{border:2px dashed var(--line2);border-radius:var(--radius);padding:22px;text-align:center;background:var(--surface2);transition:border-color .15s,background .15s}
+.drop{position:relative;border:2px dashed var(--field);border-radius:var(--radius);padding:22px;text-align:center;background:var(--surface2);transition:border-color .15s,background .15s}
 .drop.over{border-color:var(--accent);background:var(--accent-soft)}
 .drop .ic{width:30px;height:30px;color:var(--accent)}
-.drop input{display:none}
+.drop input{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}   /* out of sight, still reachable by keyboard */
+.drop:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
 .files{margin:10px 0 0;padding:0;list-style:none;display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
 .donut-wrap{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
 .donut{width:150px;height:150px;flex:none}
@@ -246,9 +258,9 @@ details.why ul{margin:6px 0 0 18px;padding:0}
 .callgroups{display:grid;gap:10px}
 .cg{display:grid;gap:5px;justify-items:start}
 .cg .names{font-size:14px;color:var(--ink2)}
-.cg .names a{color:var(--ink2);text-decoration:none;border-bottom:1px dotted var(--muted);cursor:pointer}
+.cg .names a{color:var(--ink2);text-decoration:none;border-bottom:1px dotted var(--muted)}
 .idea{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:11px 0;border-top:1px solid var(--line);cursor:pointer}
-.idea:first-of-type{border-top:0}.idea:hover .sym{color:var(--accent)}
+.idea:hover .sym{color:var(--accent)}
 .idea .mini{display:flex;gap:10px;flex-wrap:wrap;font-size:12.5px;color:var(--muted)}
 
 /* ── Ask ───────────────────────────────────────────────────────────────────── */
@@ -266,9 +278,10 @@ details.why ul{margin:6px 0 0 18px;padding:0}
 .asks{display:flex;gap:8px;flex-wrap:wrap}
 .asks button{font:inherit;font-size:14px;text-align:left;cursor:pointer;color:var(--ink2);background:var(--surface);border:1px solid var(--line2);border-radius:99px;padding:7px 14px}
 .asks button:hover{border-color:var(--accent);color:var(--accent)}
-.composer{position:sticky;bottom:12px;background:var(--surface);border:1px solid var(--line2);border-radius:var(--radius);box-shadow:0 6px 24px rgba(16,24,40,.12);padding:10px}
+.chat button{scroll-margin-bottom:170px}
+.composer{position:sticky;bottom:12px;background:var(--surface);border:1px solid var(--field);border-radius:var(--radius);box-shadow:0 6px 24px rgba(16,24,40,.12);padding:10px}
 .composer textarea{border:0;min-height:44px;max-height:180px;padding:6px 6px 8px;resize:none;background:none}
-.composer textarea:focus{outline:none}.composer:focus-within{border-color:var(--accent)}
+.composer textarea:focus{outline:none}.composer:has(textarea:focus){border-color:var(--accent);outline:1px solid var(--accent)}
 .composer .row{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 .composer .seg button{padding:6px 11px;font-size:13px}
 .composer select{width:auto;padding:6px 9px;font-size:13px}
@@ -277,7 +290,7 @@ details.why ul{margin:6px 0 0 18px;padding:0}
 .formrow>div{flex:1 1 150px}.formrow input,.formrow select,.formrow .btn{height:44px}.formrow>.fit{flex:0 0 auto}
 .reason{padding:12px 0;border-top:1px solid var(--line)}.reason:first-child{border-top:0;padding-top:4px}
 .reason .rhead{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:space-between}
-input[type=number]{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line2);border-radius:var(--radius-sm);padding:9px 11px;width:100%}
+input[type=number]{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--field);border-radius:var(--radius-sm);padding:9px 11px;width:100%}
 
 /* ── Progress ──────────────────────────────────────────────────────────────── */
 .prog{height:8px;border-radius:5px;background:var(--line);overflow:hidden;margin:14px 0 4px}
@@ -328,59 +341,60 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--s
   <div class="slim" id="notice"><span>LearnTrade gives <b>information, not financial advice</b>, and never trades for you.</span><button id="noticeX" aria-label="Dismiss">×</button></div>
 
   <!-- Welcome -->
-  <section id="vWelcome" hidden>
+  <section id="vWelcome" tabindex="-1" hidden>
     <div class="hero"><h1>Welcome to LearnTrade</h1><p>A free tool that runs on your computer. It shows where each stock stands against the market, with price zones to watch, and what you own and how it is spread. Pick a way to start; you can change your mind later.</p></div>
     <div class="grid3">
-      <div class="card opt" id="optPf" tabindex="0" role="button"><svg class="ic" aria-hidden="true"><use href="#i-pie"/></svg><h3>Analyse my portfolio</h3><p>Upload the holdings file from Zerodha, Groww or any CSV or Excel file. See value, profit, spread and where each price sits in its own history. No setup.</p><span class="btn primary">Upload holdings</span></div>
-      <div class="card opt" id="optStocks" tabindex="0" role="button"><svg class="ic" aria-hidden="true"><use href="#i-bars"/></svg><h3>Follow stocks</h3><p>Pick your market and the stocks you care about, or use a whole index. Takes a few minutes the first time.</p><span class="btn">Choose stocks</span></div>
-      <div class="card opt" id="optDemo" tabindex="0" role="button"><svg class="ic" aria-hidden="true"><use href="#i-flask"/></svg><h3>Try the demo</h3><p>50 made-up stocks, so you can look around safely. About a minute, no internet needed.</p><span class="btn">Start the demo</span></div>
+      <div class="card opt" id="optPf"><svg class="ic" aria-hidden="true"><use href="#i-pie"/></svg><h2>Analyse my portfolio</h2><p>Upload the holdings file from Zerodha, Groww or any CSV or Excel file. See value, profit, spread and where each price sits in its own history. No setup.</p><button type="button" class="btn primary">Upload holdings</button></div>
+      <div class="card opt" id="optStocks"><svg class="ic" aria-hidden="true"><use href="#i-bars"/></svg><h2>Follow stocks</h2><p>Pick your market and the stocks you care about, or use a whole index. Takes a few minutes the first time.</p><button type="button" class="btn">Choose stocks</button></div>
+      <div class="card opt" id="optDemo"><svg class="ic" aria-hidden="true"><use href="#i-flask"/></svg><h2>Try the demo</h2><p>50 made-up stocks, so you can look around safely. About a minute, no internet needed.</p><button type="button" class="btn">Start the demo</button></div>
     </div>
     <div class="card" id="setup" hidden style="margin-top:14px">
       <h2>Choose your stocks</h2>
       <p class="card-sub">The model learns from the whole market (Nifty 500 in India, S&amp;P 500 in the USA), so your list can be short. The first setup downloads about 500 stocks and takes around 10 minutes.</p>
       <div class="grid2">
         <div><label for="mic">Stock market</label><select id="mic"></select></div>
-        <div><label>Or use a whole index</label><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="btnN500">Nifty 500 (India)</button><button class="btn" id="btnSP500">S&amp;P 500 (USA)</button></div></div>
+        <div><div class="lbl" id="ixLabel">Or use a whole index</div><div style="display:flex;gap:8px;flex-wrap:wrap" role="group" aria-labelledby="ixLabel"><button class="btn" id="btnN500">Nifty 500 (India)</button><button class="btn" id="btnSP500">S&amp;P 500 (USA)</button></div></div>
       </div>
       <div style="margin-top:12px"><label for="symbols">Your stocks, separated by commas or new lines</label>
       <textarea id="symbols" placeholder="India example: RELIANCE, TCS, INFY, HDFCBANK, ICICIBANK, ITC"></textarea>
       <p class="tiny muted" style="margin-top:5px">Use the short ticker without the exchange name; it is the code your broker shows. One stock is enough in India and the USA; other markets need at least 8.</p></div>
       <div style="margin-top:12px"><button class="btn primary" id="btnReal">Download data and set up</button></div>
-      <div id="startErr" class="err-card" hidden style="margin-top:12px"></div>
+      <div id="startErr" class="err-card" role="alert" hidden style="margin-top:12px"></div>
     </div>
   </section>
 
   <!-- Progress -->
-  <section id="vProgress" hidden>
+  <section id="vProgress" tabindex="-1" hidden>
     <div class="card">
-      <h2 id="jobTitle">Working…</h2>
+      <h1 id="jobTitle" style="font-size:17px;margin-bottom:4px">Working…</h1>
       <p class="card-sub" id="jobSub">Please keep this window open. The first time can take a few minutes.</p>
-      <div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="jobBar"><i style="width:3%"></i></div>
+      <div class="prog" role="progressbar" aria-labelledby="jobTitle" aria-valuemin="0" aria-valuemax="100" id="jobBar"><i style="width:3%"></i></div>
       <div class="tiny muted" id="jobMeta"></div>
       <ul class="steps" id="jobSteps"></ul>
       <details class="why"><summary>Technical details</summary><pre id="jobLog"></pre></details>
-      <div id="jobErr" class="err-card" hidden style="margin-top:12px"></div>
+      <div id="jobErr" class="err-card" role="alert" hidden style="margin-top:12px"></div>
       <div style="margin-top:12px"><button id="btnJobOk" class="btn primary" hidden>Continue</button></div>
     </div>
   </section>
 
   <!-- Stocks -->
-  <section id="vStocks" hidden>
+  <section id="vStocks" tabindex="-1" hidden>
+    <h1 class="sr">Stocks</h1>
     <div class="toolbar">
       <div class="field"><label for="marketSel">Market</label><select id="marketSel"></select></div>
-      <div class="field"><label id="hzLabel">Looking ahead</label>
+      <div class="field"><div class="lbl" id="hzLabel">Looking ahead</div>
         <div class="seg" id="horizonSeg" role="group" aria-labelledby="hzLabel">
           <button data-h="swing_5d" aria-pressed="false">1 week</button><button data-h="swing_20d" aria-pressed="true">1 month</button><button data-h="positional_60d" aria-pressed="false">3 months</button>
         </div></div>
       <div class="grow"><label for="q">Search or check a stock</label><input type="search" id="q" placeholder="Filter your list, or type a symbol and press Enter" autocomplete="off"></div>
       <button class="btn" id="btnRefresh"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Update data</button>
     </div>
-    <div id="rankErr" class="err-card" hidden></div>
-    <div class="strip" id="trust"><span class="badge" id="trustBadge">…</span><span class="head" id="trustHead">Checking how well the model has worked…</span><button class="btn link sm" id="trustToggle" aria-expanded="false">Details</button></div>
+    <div id="rankErr" class="err-card" role="alert" hidden></div>
+    <div class="strip" id="trust"><span class="badge" id="trustBadge">…</span><span class="head" id="trustHead">Checking how well the model has worked…</span><button class="btn link sm" id="trustToggle" aria-expanded="false" aria-controls="trustDetail">Details</button></div>
     <div class="card" id="trustDetail" hidden><ul class="small" id="trustWhy" style="margin:0 0 12px;padding-left:18px"></ul><div class="facts" id="trustFacts"></div></div>
     <div class="callout" id="gateNote" hidden><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><span></span></div>
     <div class="card" style="padding:6px 8px 4px">
-      <div class="tablewrap"><table class="rt" id="rankTable">
+      <div class="tablewrap"><table class="rt" id="rankTable" aria-label="Stocks">
         <thead><tr id="rankHead"></tr></thead>
         <tbody id="rankBody"></tbody>
       </table></div>
@@ -390,25 +404,25 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--s
   </section>
 
   <!-- Stock detail -->
-  <section id="vDetail" hidden>
+  <section id="vDetail" tabindex="-1" hidden>
     <button class="back" id="btnBack"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg>Back</button>
     <div id="dBody">
       <div class="d-head"><div><h1 id="dName"></h1><div class="muted small" id="dSub"></div><div class="chips" id="dChips"></div></div>
         <div class="d-price" id="dPrice"></div></div>
       <div id="dAsk" class="asks" style="margin-bottom:12px" hidden></div>
-      <div class="tabs" role="tablist" id="dTabs">
-        <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
-        <button role="tab" data-tab="fund" aria-selected="false">Fundamentals</button>
-        <button role="tab" data-tab="others" aria-selected="false">Opinions &amp; news</button>
+      <div class="tabs" role="tablist" id="dTabs" aria-label="About this stock">
+        <button role="tab" id="tab-overview" aria-controls="tOverview" data-tab="overview" aria-selected="true">Overview</button>
+        <button role="tab" id="tab-fund" aria-controls="tFund" data-tab="fund" aria-selected="false" tabindex="-1">Fundamentals</button>
+        <button role="tab" id="tab-others" aria-controls="tOthers" data-tab="others" aria-selected="false" tabindex="-1">Opinions &amp; news</button>
       </div>
-      <div id="tOverview"></div>
-      <div id="tFund" hidden></div>
-      <div id="tOthers" hidden></div>
+      <div id="tOverview" role="tabpanel" aria-labelledby="tab-overview" tabindex="0"></div>
+      <div id="tFund" role="tabpanel" aria-labelledby="tab-fund" tabindex="0" hidden></div>
+      <div id="tOthers" role="tabpanel" aria-labelledby="tab-others" tabindex="0" hidden></div>
     </div>
   </section>
 
   <!-- Portfolio -->
-  <section id="vPf" hidden>
+  <section id="vPf" tabindex="-1" hidden>
     <div id="pfBody" hidden>
       <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:14px">
         <div><h1>My portfolio</h1><div class="muted small" id="pfSub"></div></div>
@@ -433,7 +447,7 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--s
         <div id="tcOut" aria-live="polite"></div>
         <details class="why" id="tcRoomBox" hidden><summary>How much more each stock could take</summary><ul id="tcRoom"></ul></details>
       </div>
-      <div class="card" id="pfReasonCard" hidden><h2>Why you own it</h2><p class="card-sub">Write down why you bought something and what would prove you wrong. You are told when that happens, whatever the price is doing.</p>
+      <div class="card" id="pfReasonCard" hidden><h2 id="pfReasonH" tabindex="-1">Why you own it</h2><p class="card-sub">Write down why you bought something and what would prove you wrong. You are told when that happens, whatever the price is doing.</p>
         <div id="pfReasons"></div>
         <details class="why" id="rsBox"><summary>Write down a reason</summary>
           <form id="rsForm">
@@ -462,24 +476,25 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--s
         <div class="card"><h2>What you own</h2><div class="donut-wrap" id="pfDonut"></div></div>
       </div>
       <div class="card" id="pfIdeasCard"><h2>Stocks worth a look</h2><p class="card-sub" id="pfIdeasSub"></p><div id="pfIdeas"></div></div>
-      <div class="card"><h2>Holdings</h2><div class="tablewrap"><table class="rt" id="pfTable"><thead><tr><th>Holding</th><th class="num">Share</th><th class="num">Value</th><th class="num">Profit / loss</th><th class="num">12 months</th><th>Price position</th></tr></thead><tbody id="pfRows"></tbody></table></div></div>
+      <div class="card"><h2>Holdings</h2><div class="tablewrap"><table class="rt" id="pfTable" aria-label="Holdings"><thead><tr><th scope="col">Holding</th><th scope="col" class="num">Share</th><th scope="col" class="num">Value</th><th scope="col" class="num">Profit / loss</th><th scope="col" class="num">12 months</th><th scope="col">Price position</th></tr></thead><tbody id="pfRows"></tbody></table></div></div>
       <div class="grid2">
         <div class="card" id="pfSectorCard"><h2>Stocks by sector</h2><div class="bars" id="pfSector"></div></div>
         <div class="card" id="pfSizeCard"><h2>Stocks by company size</h2><div class="bars" id="pfSize"></div><p class="small muted" id="pfConc"></p></div>
       </div>
       <ul class="small muted" id="pfNotes" style="padding-left:18px"></ul>
     </div>
+    <h1 class="sr" id="pfH1">My portfolio</h1>
     <div class="card" id="pfImport">
       <h2>Upload your holdings</h2>
       <p class="card-sub">Zerodha (Kite or Console), Groww, or any CSV or Excel file with a name, symbol or ISIN column and a quantity column. Add a stocks file and a mutual funds file together if you have both. Nothing leaves your computer except price lookups.</p>
       <label class="drop" id="drop" for="pfFiles" style="display:block;cursor:pointer"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg><div><b>Drop files here</b> or click to choose</div><div class="tiny muted">Holdings files, or Zerodha Console tradebooks for returns and tax. CSV, XLSX, up to 5 MB each</div><input type="file" id="pfFiles" multiple accept=".csv,.xlsx,.xlsm,.txt"><ul class="files" id="pfFileList"></ul></label>
       <div style="margin-top:12px;display:flex;gap:8px"><button class="btn primary" id="btnPfImport"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg>Import holdings</button><button class="btn" id="btnPfCancel" hidden>Cancel</button></div>
-      <div id="pfErr" class="err-card" hidden style="margin-top:12px"></div>
+      <div id="pfErr" class="err-card" role="alert" hidden style="margin-top:12px"></div>
     </div>
   </section>
 
   <!-- Ask -->
-  <section id="vAsk" hidden>
+  <section id="vAsk" tabindex="-1" hidden>
     <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:14px">
       <div><h1>Ask about your portfolio</h1><div class="muted small" id="askSub"></div></div>
       <button class="btn sm" id="btnAskNew" hidden>Start over</button>
@@ -487,7 +502,7 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--s
     <div class="card" id="askSetup" hidden></div>
     <div id="askMain" hidden>
       <div id="askStart"></div>
-      <div class="chat" id="askChat" aria-live="polite"></div>
+      <div class="chat" id="askChat" role="group" aria-label="Conversation" tabindex="-1"></div>
       <form class="composer" id="askForm">
         <textarea id="askText" rows="1" maxlength="2000" aria-label="Your question" placeholder="Ask anything about what you own"></textarea>
         <div class="row">
@@ -502,6 +517,7 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--s
   </section>
 </main>
 <footer>LearnTrade runs on your own computer and keeps your data there. Only a question on the Ask page, with the figures needed to answer it, goes to the AI tool you connect. Signals are rules over past prices shown with how they tested; they are not personal advice. · <a href="/api/docs" style="color:inherit">For developers</a></footer>
+<div class="sr" id="say" role="status"></div>
 <div id="toasts" aria-live="polite"></div>
 
 <script>
@@ -528,7 +544,12 @@ const lv = v => v == null ? '—' : num(v, Math.abs(v) < 100 ? 2 : 0);     // pr
 const money = v => v == null ? 'n/a' : '₹' + Math.round(v).toLocaleString('en-IN');
 const tipEl = text => el('span', { class: 'tip', tabindex: '0', 'data-tip': text, role: 'img', 'aria-label': text }, '?');
 const clear = n => { while (n.firstChild) n.removeChild(n.firstChild); return n; };
-function toast(msg) { const t = el('div', { class: 'toast', text: msg }); $('toasts').append(t); setTimeout(() => t.remove(), 5000); }
+function toast(msg) { const t = el('div', { class: 'toast', text: msg }); $('toasts').append(t); setTimeout(() => t.remove(), Math.max(6000, msg.length * 90)); }
+/* Said by a screen reader and not shown. Cleared afterwards, so it is not read twice. */
+let SAID = null;
+function announce(text) { clearTimeout(SAID); $('say').textContent = ''; SAID = setTimeout(() => { $('say').textContent = text; SAID = setTimeout(() => { $('say').textContent = ''; }, 8000); }, 60); }
+const lostFocus = () => !document.activeElement || document.activeElement === document.body;
+const reveal = e => e.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 
 let STATE = null, POLL = null, RANK = null, DETAIL = null, SORT = { key: 'rank', dir: 1 }, HZ = store.get('lt.hz', 'swing_20d');
 let AFTER_JOB = '/', CHART_H = 'swing', ARRIVED = false;
@@ -550,17 +571,33 @@ $('btnTheme').onclick = () => {
   if (DETAIL && !$('vDetail').hidden) drawChart();
 };
 if (store.get('lt.notice', '') === 'x') $('notice').hidden = true;
-$('noticeX').onclick = () => { $('notice').hidden = true; store.set('lt.notice', 'x'); };
+$('noticeX').onclick = () => { $('notice').hidden = true; store.set('lt.notice', 'x'); $('content').focus({ preventScroll: true }); };
+$('content').parentNode.querySelector('.skip').onclick = e => { e.preventDefault(); $('content').focus(); };   // not a real address: what follows # picks the view
 
 /* ── Router ───────────────────────────────────────────────────────────────── */
 const VIEWS = ['vWelcome', 'vProgress', 'vStocks', 'vDetail', 'vPf', 'vAsk'];
-function view(name, nav) {
+let SHOWN = false, CAME = null;
+function view(name, nav, title) {
   for (const v of VIEWS) $(v).hidden = v !== name;
-  if (nav === 'stocks') $('navStocks').setAttribute('aria-current', 'page'); else $('navStocks').removeAttribute('aria-current');
-  if (nav === 'pf') $('navPf').setAttribute('aria-current', 'page'); else $('navPf').removeAttribute('aria-current');
-  if (nav === 'ask') $('navAsk').setAttribute('aria-current', 'page'); else $('navAsk').removeAttribute('aria-current');
+  for (const [k, id] of [['stocks', 'navStocks'], ['pf', 'navPf'], ['ask', 'navAsk']]) if (nav === k) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
+  document.title = title + ' · LearnTrade'; $(name).setAttribute('aria-label', title);
   window.scrollTo(0, 0);
+  if (SHOWN) $(name).focus({ preventScroll: true });       // not on the first page: there, reading starts from the top
+  SHOWN = true;
 }
+/* Going back to a list puts the keyboard on the stock that was opened from it. */
+const stockHref = id => '#/stock/' + encodeURIComponent(id);
+const linksTo = href => [...$('content').querySelectorAll('a[href]')].filter(a => a.getAttribute('href') === href && a.checkVisibility());
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[href^="#/"]'); if (!a || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  const href = a.getAttribute('href'); CAME = href.startsWith('#/stock/') ? { from: location.hash || '#/', href, nth: linksTo(href).indexOf(a) } : null;
+});
+function backToLink() {
+  if (!CAME || CAME.from !== (location.hash || '#/')) return;
+  const all = linksTo(CAME.href), a = all[CAME.nth] || all[0]; CAME = null; if (a) a.focus();
+}
+/* A click anywhere on a row opens the link in it. */
+const openRow = e => { if (!e.target.closest('a')) e.currentTarget.querySelector('a').click(); };
 function go(path) { if (location.hash === '#' + path) route(); else location.hash = path; }
 async function ensureState(force) {
   if (!STATE || force) STATE = await api('/state');
@@ -578,13 +615,13 @@ async function route() {
     if (path.startsWith('/stock/')) return openStock(decodeURIComponent(path.slice(7)), opts);
     if (path === '/setup') return showWelcome();
     return openStocks();
-  } catch (e) { view('vWelcome', null); toast(e.message); }
+  } catch (e) { view('vWelcome', null, 'Welcome'); toast(e.message); }
 }
 window.addEventListener('hashchange', () => { ARRIVED = true; route(); });
 
 /* ── Welcome and setup ────────────────────────────────────────────────────── */
 async function showWelcome() {
-  view('vWelcome', null);
+  view('vWelcome', null, 'Welcome');
   try { const { markets } = await api('/markets');
     $('mic').replaceChildren(...markets.map(m => el('option', { value: m.mic, text: `${m.name || m.mic} · ${m.country || ''} ${m.currency ? '(' + m.currency + ')' : ''} [${m.mic}]` })));
     const def = markets.find(m => m.mic === 'XNSE'); if (def) $('mic').value = 'XNSE';
@@ -596,9 +633,8 @@ async function startJob(body) {
   try { const j = await post('/start', body); trackJob(j.id, '/'); } catch (e) { showStartErr(e.message); }
 }
 $('optPf').onclick = () => go('/portfolio');
-$('optStocks').onclick = () => { $('setup').hidden = false; $('setup').scrollIntoView({ behavior: 'smooth' }); };
+$('optStocks').onclick = () => { $('setup').hidden = false; $('mic').focus({ preventScroll: true }); reveal($('setup')); };
 $('optDemo').onclick = () => startJob({ mode: 'demo' });
-for (const b of ['optPf', 'optStocks', 'optDemo']) $(b).addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $(b).click(); } });
 $('btnN500').onclick = () => startJob({ mode: 'real', index: 'NIFTY500' });
 $('btnSP500').onclick = () => startJob({ mode: 'real', index: 'SP500' });
 $('btnReal').onclick = () => startJob({ mode: 'real', mic: $('mic').value, symbols: $('symbols').value });
@@ -606,7 +642,7 @@ $('btnReal').onclick = () => startJob({ mode: 'real', mic: $('mic').value, symbo
 /* ── Background jobs ──────────────────────────────────────────────────────── */
 function trackJob(id, after) {
   AFTER_JOB = after || '/'; STATE = null;
-  view('vProgress', null); $('jobErr').hidden = true; $('btnJobOk').hidden = true;
+  view('vProgress', null, 'Working'); $('jobErr').hidden = true; let told = -1; $('btnJobOk').hidden = true;
   clearInterval(POLL); const t0 = Date.now();
   const tick = async () => {
     let j; try { j = await api('/jobs/' + id); } catch (e) { return; }
@@ -619,13 +655,15 @@ function trackJob(id, after) {
     $('jobMeta').textContent = `Step ${Math.min(j.current + 1, j.steps.length)} of ${j.steps.length} · ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')} elapsed`;
     clear($('jobSteps')).append(...j.steps.map((s, i) => {
       const isDone = i < j.current || done, cur = i === j.current && j.status === 'running', bad = failed && i === j.current;
-      return el('li', { class: isDone ? 'done' : cur ? 'cur' : bad ? 'fail' : '' }, icon(isDone ? 'check' : cur ? 'clock' : bad ? 'x' : 'dot'), s);
+      return el('li', { class: isDone ? 'done' : cur ? 'cur' : bad ? 'fail' : '', 'aria-current': cur ? 'step' : null }, icon(isDone ? 'check' : cur ? 'clock' : bad ? 'x' : 'dot'), s, isDone || bad ? el('span', { class: 'sr', text: isDone ? ' (done)' : ' (failed)' }) : null);
     }));
     $('jobLog').textContent = j.log_tail.join('\n');
+    if (j.status === 'running' && told !== j.current && j.steps[j.current]) { told = j.current; announce(`Step ${told + 1} of ${j.steps.length}: ${j.steps[told]}`); }
     if (j.status !== 'running') {
       clearInterval(POLL);
       if (failed) { const e = $('jobErr'); e.textContent = j.error + ' Check your internet connection and the stock symbols, then try again.'; e.hidden = false; }
       $('btnJobOk').textContent = done ? 'Show my results' : 'Go back'; $('btnJobOk').hidden = false;
+      if (!$('vProgress').hidden) { document.title = (done ? 'Finished' : 'Something went wrong') + ' · LearnTrade'; if (done) announce('Finished.'); if (lostFocus() || document.activeElement === $('vProgress')) $('btnJobOk').focus(); }
     }
   };
   tick(); POLL = setInterval(tick, 1500);
@@ -657,7 +695,7 @@ async function openStocks() {
   $('marketSel').replaceChildren(...markets.map(m => el('option', { value: m.mic, text: `${m.mic} · ${m.instruments} stocks${m.demo && !new URLSearchParams(location.search).has('clean') ? ' · demo' : ''}` })));
   if (keep && markets.some(m => m.mic === keep)) $('marketSel').value = keep;
   $('btnRefresh').disabled = demo; $('btnRefresh').title = demo ? 'The demo uses made-up data, so there is nothing to update.' : '';
-  syncSeg(); view('vStocks', 'stocks'); loadRank();
+  syncSeg(); view('vStocks', 'stocks', 'Stocks'); loadRank();
 }
 function syncSeg() { for (const b of $('horizonSeg').children) b.setAttribute('aria-pressed', String(b.dataset.h === HZ)); }
 for (const b of $('horizonSeg').children) b.onclick = () => { HZ = b.dataset.h; store.set('lt.hz', HZ); syncSeg(); loadRank(); };
@@ -680,21 +718,26 @@ async function loadRank() {
     $('srcNote').textContent = d.gated ? `${d.count} stocks, in the order of the ${d.rough ? 'recent price momentum' : "model's score"}. Percentile columns compare each stock with the whole market.`
       : `Outlook is measured over ${d.horizon_label}, relative to the market. ${d.count} stocks.`;
     if (d.not_ranked && d.not_ranked.length) { $('notRanked').textContent = 'Not ranked (funds and indices are not companies; use the search box to see their price facts): ' + d.not_ranked.map(x => x.symbol).join(', ') + '.'; $('notRanked').hidden = false; }
-    renderRank();
+    renderRank(); backToLink();
   } catch (e) { clear($('rankBody')); rankError(e.message); }
 }
 function rankError(msg, action) {
   const box = $('rankErr'); clear(box).append(el('span', { text: msg }), action ? el('button', { class: 'btn sm', onclick: () => $('btnRefresh').click() }, action) : el('button', { class: 'btn sm', onclick: loadRank }, 'Try again')); box.hidden = false;
+}
+function sortBy(c) {
+  SORT = { key: c.key, dir: SORT.key === c.key ? -SORT.dir : (c.key === 'symbol' || c.key === 'rank' ? 1 : -1) }; renderRank();
+  const b = $('rankHead').querySelector(`[data-key="${c.key}"] button`); if (b) b.focus();      // the headings were drawn again
+  announce(`Sorted by ${c.label}, ${c.key === 'symbol' ? (SORT.dir > 0 ? 'A to Z' : 'Z to A') : SORT.dir > 0 ? 'lowest first' : 'highest first'}`);
 }
 function renderRank() {
   if (!RANK || !RANK.ready) return;
   const gated = !!RANK.gated, q = $('q').value.trim().toLowerCase();
   const cols = COLS.filter(c => !(c.off === 'gated' && gated));
   clear($('rankHead')).append(...cols.map(c => {
-    const th = el('th', { class: (c.num ? 'num ' : '') + (c.prof ? 'pcol' : ''), scope: 'col', 'data-key': c.key });
+    const th = el('th', { class: (c.num ? 'num ' : '') + (c.prof ? 'pcol' : ''), scope: 'col', 'data-key': c.key, 'aria-label': c.key === 'rank' ? 'Rank' : c.label });
     if (SORT.key === c.key) th.setAttribute('aria-sort', SORT.dir > 0 ? 'ascending' : 'descending');
-    th.append(el('button', { onclick: () => { SORT = { key: c.key, dir: SORT.key === c.key ? -SORT.dir : (c.key === 'symbol' || c.key === 'rank' ? 1 : -1) }; renderRank(); } },
-      c.label, SORT.key === c.key ? (SORT.dir > 0 ? ' ▲' : ' ▼') : ''));
+    th.append(el('button', { onclick: () => sortBy(c) },
+      c.label, SORT.key === c.key ? el('span', { 'aria-hidden': 'true', text: SORT.dir > 0 ? ' ▲' : ' ▼' }) : null));
     if (c.tip) th.append(tipEl(c.tip));
     return th;
   }));
@@ -712,12 +755,11 @@ function renderRank() {
   }
   const maxAbs = Math.max(...RANK.rows.map(r => Math.abs(r.expected_return || 0)), 1e-9);
   for (const r of rows) {
-    const tr = el('tr', { class: 'link', style: `--cols:${cols.length - 2 <= 5 ? cols.length - 2 : Math.ceil((cols.length - 2) / 2)}`, tabindex: '0', role: 'link', 'aria-label': `${r.symbol}, open details`, onclick: () => go('/stock/' + encodeURIComponent(r.instrument)),
-      onkeydown: e => { if (e.key === 'Enter') go('/stock/' + encodeURIComponent(r.instrument)); } });
+    const tr = el('tr', { class: 'link', style: `--cols:${cols.length - 2 <= 5 ? cols.length - 2 : Math.ceil((cols.length - 2) / 2)}`, onclick: openRow });
     for (const c of cols) {
-      const td = el('td', { class: (c.num ? 'num ' : '') + (c.prof ? 'pcol ' : '') + (c.key === 'symbol' ? 'first ' : '') + (c.key === 'rank' ? 'rk' : ''), 'data-label': ['rank', 'symbol'].includes(c.key) ? null : c.label });
+      const td = el('td', { class: (c.num ? 'num ' : '') + (c.prof ? 'pcol ' : '') + (c.key === 'symbol' ? 'first ' : '') + (c.key === 'rank' ? 'rk' : ''), role: c.key === 'symbol' ? 'rowheader' : null, 'data-label': ['rank', 'symbol'].includes(c.key) ? null : c.label });
       if (c.key === 'rank') td.append(String(r.rank));
-      else if (c.key === 'symbol') td.append(el('div', { class: 'sym', text: r.symbol }), el('div', { class: 'sub', text: [r.name, r.label].filter(Boolean).join(' · ') }));
+      else if (c.key === 'symbol') td.append(el('a', { class: 'sym', href: stockHref(r.instrument), text: r.symbol }), el('div', { class: 'sub', text: [r.name, r.label].filter(Boolean).join(' · ') }));
       else if (c.key === 'expected_return') td.append(r.expected_return == null ? '—' : el('span', { class: r.expected_return >= 0 ? 'pos' : 'neg', text: pct(r.expected_return) }));
       else if (c.key === 'p_up') td.append(r.p_up == null ? '—' : (r.p_up * 100).toFixed(0) + '%');
       else if (c.key === 'risk') td.append((r.risk * 100).toFixed(0) + '%');
@@ -727,7 +769,9 @@ function renderRank() {
     body.append(tr);
   }
 }
-$('q').addEventListener('input', renderRank);
+let COUNTED = null;
+$('q').addEventListener('input', () => { renderRank(); clearTimeout(COUNTED);
+  COUNTED = setTimeout(() => { const n = $('rankBody').querySelectorAll('a.sym').length; announce(n === 1 ? '1 stock matches' : n ? n + ' stocks match' : 'No stock in your list matches'); }, 700); });
 function checkSymbol() { const sym = $('q').value.trim().toUpperCase(); if (!/^[A-Z0-9][A-Z0-9.&\-]{0,19}$/.test(sym)) return; go('/stock/' + encodeURIComponent($('marketSel').value + ':' + sym)); }
 $('q').addEventListener('keydown', e => { if (e.key !== 'Enter') return; const sym = $('q').value.trim().toUpperCase();
   const hit = RANK && RANK.rows.find(r => r.symbol === sym); if (hit) go('/stock/' + encodeURIComponent(hit.instrument)); else checkSymbol(); });
@@ -756,13 +800,18 @@ const actBadge = (c, lg) => el('span', { class: 'act' + (lg ? ' lg' : '') + (c.a
 /* ── Stock detail ─────────────────────────────────────────────────────────── */
 $('btnBack').onclick = () => { if (ARRIVED) history.back(); else go('/'); };
 for (const b of $('dTabs').children) b.onclick = () => setTab(b.dataset.tab);
+$('dTabs').onkeydown = e => {
+  const all = [...$('dTabs').children], i = all.indexOf(e.target), to = { ArrowRight: i + 1, ArrowLeft: i - 1 + all.length, Home: 0, End: all.length - 1 }[e.key];
+  if (i < 0 || to === undefined) return;
+  e.preventDefault(); const b = all[to % all.length]; setTab(b.dataset.tab); b.focus();
+};
 function setTab(t) {
-  for (const b of $('dTabs').children) b.setAttribute('aria-selected', String(b.dataset.tab === t));
+  for (const b of $('dTabs').children) { const on = b.dataset.tab === t; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; }
   $('tOverview').hidden = t !== 'overview'; $('tFund').hidden = t !== 'fund'; $('tOthers').hidden = t !== 'others';
   if (t === 'overview') drawChart();
 }
 async function openStock(iid, opts = {}) {
-  view('vDetail', 'stocks'); DETAIL = null;
+  view('vDetail', 'stocks', iid.split(':')[1]); DETAIL = null;
   $('dName').textContent = iid.split(':')[1]; $('dSub').textContent = 'Loading… a stock outside your list can take a few seconds.';
   clear($('dChips')); clear($('dPrice'));
   const indian = /^X(NSE|BOM):/.test(iid), sym = iid.split(':')[1];
@@ -774,10 +823,11 @@ async function openStock(iid, opts = {}) {
     const d = await api(`/stock/${encodeURIComponent(iid)}?horizon=${HZ}`);
     DETAIL = d; CHART_H = ['short', 'swing', 'long'].includes(opts.zone) ? opts.zone : 'swing'; renderDetail(d);
     if (['overview', 'fund', 'others'].includes(opts.tab)) setTab(opts.tab);
+    announce(d.symbol + ' is ready');
   } catch (e) {
     $('dSub').textContent = '';
     for (const id of ['tFund', 'tOthers']) clear($(id));
-    clear($('tOverview')).append(el('div', { class: 'err-card' }, el('span', { text: e.message }), el('button', { class: 'btn sm', onclick: () => openStock(iid) }, 'Try again')));
+    clear($('tOverview')).append(el('div', { class: 'err-card', role: 'alert' }, el('span', { text: e.message }), el('button', { class: 'btn sm', onclick: () => openStock(iid) }, 'Try again')));
   }
 }
 function renderDetail(d) {
@@ -842,7 +892,7 @@ function drawChart() {
   if (z) { for (const v of [...z.buy, ...z.sell, z.stop]) if (keep(v)) { y0 = Math.min(y0, v - pad * .3); y1 = Math.max(y1, v + pad * .3); } }
   const X = i => L + i / (pts.length - 1) * (W - L - R), Y = v => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
   const ns = 'http://www.w3.org/2000/svg', mk = (t, a) => { const e = document.createElementNS(ns, t); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); return e; };
-  const svg = mk('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Price chart for ${DETAIL.symbol} with buy and sell zones` });
+  const svg = mk('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${DETAIL.symbol} price from ${niceDay(pts[0].d)} to ${niceDay(pts[pts.length - 1].d)}: started at ${lv(cs[0])}, ended at ${lv(cs[cs.length - 1])}, lowest ${lv(lo)}, highest ${lv(hi)}.` });
   for (let i = 0; i <= 3; i++) { const v = y0 + (y1 - y0) * i / 3, yy = Y(v);
     svg.append(mk('line', { x1: L, x2: W - R, y1: yy, y2: yy, stroke: col('--line'), 'stroke-width': 1 }));
     const t = mk('text', { x: W - R + 6, y: yy + 4, fill: col('--muted'), 'font-size': 11 }); t.textContent = num(v, v < 100 ? 1 : 0); svg.append(t); }
@@ -931,6 +981,7 @@ function renderOthersTab(d) {
 let PF_FILES = [];
 function setFiles(list) {
   PF_FILES = [...list];
+  if (PF_FILES.length) announce('Chosen: ' + PF_FILES.map(f => f.name).join(', '));
   clear($('pfFileList')).append(...PF_FILES.map(f => el('li', {}, el('span', { class: 'chip accent', text: f.name }))));
 }
 $('pfFiles').onchange = e => setFiles(e.target.files);
@@ -945,8 +996,8 @@ $('btnPfImport').onclick = async () => {
   try { const j = await api('/portfolio/import', { method: 'POST', body: fd }); trackJob(j.id, '/portfolio'); } catch (e) { $('pfErr').textContent = e.message; $('pfErr').hidden = false; }
 };
 $('btnPfRefresh').onclick = async () => { try { const j = await post('/portfolio/refresh'); trackJob(j.id, '/portfolio'); } catch (e) { toast(e.message); } };
-$('btnPfNew').onclick = () => { $('pfImport').hidden = false; $('btnPfCancel').hidden = false; $('pfImport').scrollIntoView({ behavior: 'smooth' }); };
-$('btnPfCancel').onclick = () => { $('pfImport').hidden = true; };
+$('btnPfNew').onclick = () => { $('pfImport').hidden = false; $('btnPfCancel').hidden = false; $('pfFiles').focus({ preventScroll: true }); reveal($('pfImport')); };
+$('btnPfCancel').onclick = () => { $('pfImport').hidden = true; $('btnPfNew').focus(); };
 
 function bars(id, items) {
   clear($(id)).append(...items.map(x => el('div', { class: 'r' }, el('div', { text: x.label }), el('div', { class: 't' }, el('i', { style: `width:${Math.max(1, Math.round(x.weight * 100))}%` })), el('div', { style: 'text-align:right', text: (x.weight * 100).toFixed(0) + '%' }))));
@@ -966,11 +1017,11 @@ function donut(items) {
 }
 const niceDay = s => new Date(String(s).slice(0, 10) + 'T00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 async function openPf() {
-  view('vPf', 'pf'); $('pfErr').hidden = true; PF_FILES = []; clear($('pfFileList')); $('btnPfCancel').hidden = true;
-  $('pfBody').hidden = true; $('pfImport').hidden = false;
+  view('vPf', 'pf', 'My portfolio'); $('pfErr').hidden = true; PF_FILES = []; clear($('pfFileList')); $('btnPfCancel').hidden = true;
+  $('pfBody').hidden = true; $('pfImport').hidden = false; $('pfH1').hidden = false;
   let d; try { d = await api('/portfolio'); } catch (e) { $('pfErr').textContent = e.message; $('pfErr').hidden = false; return; }
   if (!d.ready) return;
-  $('pfBody').hidden = false; $('pfImport').hidden = true;
+  $('pfBody').hidden = false; $('pfImport').hidden = true; $('pfH1').hidden = true;
   const t = d.totals, r = d.risk || {};
   $('pfSub').textContent = `${t.holdings} holdings from ${d.source}, imported ${niceDay(d.imported_at)}. Market prices for ${t.priced_from_market} of them${d.prices ? ', from ' + niceDay(d.prices.date) : ''}.`;
   $('pfStale').hidden = !(d.prices && d.prices.stale);
@@ -987,8 +1038,8 @@ async function openPf() {
   const body = clear($('pfRows'));
   for (const h of d.holdings) {
     const open = h.id && (h.kind === 'stock' || h.kind === 'etf') && h.id.startsWith('X');
-    const tr = el('tr', { class: open ? 'link' : '', style: '--cols:3', tabindex: open ? '0' : null, onclick: open ? () => go('/stock/' + encodeURIComponent(h.id)) : null, onkeydown: open ? e => { if (e.key === 'Enter') go('/stock/' + encodeURIComponent(h.id)); } : null },
-      el('td', { class: 'first' }, el('div', { class: 'sym', text: h.name }), el('div', { class: 'sub', text: [h.asset_class, h.sector, h.size && h.kind === 'stock' ? h.size + ' company' : h.size ? h.size + ' caps' : null].filter(Boolean).join(' · ') + (h.id ? '' : ' · not found') })),
+    const tr = el('tr', { class: open ? 'link' : '', style: '--cols:3', onclick: open ? openRow : null },
+      el('td', { class: 'first', role: 'rowheader' }, open ? el('a', { class: 'sym', href: stockHref(h.id), text: h.name }) : el('div', { class: 'sym', text: h.name }), el('div', { class: 'sub', text: [h.asset_class, h.sector, h.size && h.kind === 'stock' ? h.size + ' company' : h.size ? h.size + ' caps' : null].filter(Boolean).join(' · ') + (h.id ? '' : ' · not found') })),
       el('td', { class: 'num', 'data-label': 'Share' }, h.weight == null ? '—' : (h.weight * 100).toFixed(1) + '%'),
       el('td', { class: 'num', 'data-label': 'Value' }, money(h.value)),
       el('td', { class: 'num ' + (h.pnl_pct == null ? '' : h.pnl_pct >= 0 ? 'pos' : 'neg'), 'data-label': 'Profit / loss' }, h.pnl_pct == null ? '—' : pct(h.pnl_pct)),
@@ -1004,6 +1055,7 @@ async function openPf() {
   clear($('tcOut'));
   renderInsights();
   clear($('pfNotes')).append(...d.notes.map(x => el('li', { text: x })));
+  backToLink(); announce('Your portfolio is ready');
 }
 async function renderPfManage() {
   const cards = ['pfAlertCard', 'pfPerfCard', 'pfTaxCard', 'pfRebCard'];
@@ -1045,7 +1097,7 @@ function renderPfCalls(d) {
   for (const [act, names] of Object.entries(sm)) {
     box.append(el('div', { class: 'cg' }, el('span', { class: 'act' + (/^\w+$/.test(act) ? ' ' + act : ''), text: `${act} · ${names.length}` }),
       el('div', { class: 'names' }, names.flatMap((n, i) => { const h = byName[n], ok = h && h.id && h.id.startsWith('X');
-        return [i ? ', ' : '', ok ? el('a', { onclick: () => go('/stock/' + encodeURIComponent(h.id)), tabindex: '0', onkeydown: e => { if (e.key === 'Enter') go('/stock/' + encodeURIComponent(h.id)); }, text: n }) : n]; }))));
+        return [i ? ', ' : '', ok ? el('a', { href: stockHref(h.id), text: n }) : n]; }))));
   }
   const id = t.ideas, ib = clear($('pfIdeas'));
   $('pfIdeasCard').hidden = !(id && (id.pullbacks.length || id.cheap_and_sound.length));
@@ -1055,7 +1107,7 @@ function renderPfCalls(d) {
     if (!items.length) return;
     ib.append(el('div', { style: 'margin:12px 0 4px' }, el('b', { text: `${title} (${total} found, top ${items.length})` }), el('div', { class: 'small muted', text: rec(record) })));
     for (const r of items) { const z = r.swing_buy || r.long_buy, p = r.profile || {};
-      ib.append(el('div', { class: 'idea', tabindex: '0', onclick: () => go('/stock/' + encodeURIComponent(r.id)), onkeydown: e => { if (e.key === 'Enter') go('/stock/' + encodeURIComponent(r.id)); } },
+      ib.append(el('a', { class: 'idea', href: stockHref(r.id) },
         el('div', {}, el('span', { class: 'sym', text: r.symbol }), el('span', { class: 'muted', text: `  ${lv(r.price)}` })),
         el('div', { class: 'small muted', text: `buy zone ${lv(z[0])}–${lv(z[1])}` }),
         el('div', { class: 'mini' }, el('span', { text: `Quality ${p.quality ?? '—'}` }), el('span', { text: `Value ${p.value ?? '—'}` }), el('span', { text: `Risk ${p.risk ?? '—'}` })))); }
@@ -1111,7 +1163,7 @@ function renderReasons(r) {
   $('pfReasonCard').hidden = false;
   const box = clear($('pfReasons')), tone = { broken: 'bad', holds: 'good' };
   const label = { broken: 'No longer holds', holds: 'Still holds', 'your own judgement': 'Only you can judge', 'not measurable yet': 'Waiting for figures' };
-  const answer = async (e, holds) => { try { await post('/portfolio/reasons/' + encodeURIComponent(e.id), { holds }); toast(holds ? 'Noted. You will be asked again in three months.' : 'Closed. It stays on file.'); renderInsights(); } catch (x) { toast(x.message); } };
+  const answer = async (e, holds) => { try { await post('/portfolio/reasons/' + encodeURIComponent(e.id), { holds }); toast(holds ? 'Noted. You will be asked again in three months.' : 'Closed. It stays on file.'); await renderInsights(); $('pfReasonH').focus(); } catch (x) { toast(x.message); } };
   for (const e of r.theses) box.append(el('div', { class: 'reason' },
     el('div', { class: 'rhead' }, el('b', { text: e.name }), el('span', { class: 'chip ' + (tone[e.status] || ''), text: label[e.status] || e.status })),
     el('div', { text: e.why }),
@@ -1126,11 +1178,11 @@ function renderReasons(r) {
 $('rsForm').onsubmit = async e => {
   e.preventDefault();
   const why = $('rsWhy').value.trim(), metric = $('rsMetric').value, value = parseFloat($('rsValue').value);
-  if (!why) return toast('Write why you own it first.');
-  if (metric && Number.isNaN(value)) return toast('Type the number that would prove you wrong.');
+  if (!why) { $('rsWhy').focus(); return toast('Write why you own it first.'); }
+  if (metric && Number.isNaN(value)) { $('rsValue').focus(); return toast('Type the number that would prove you wrong.'); }
   try {
     await post('/portfolio/reasons', { symbol: $('rsSymbol').value, why, breaks_if: metric ? [{ metric, op: $('rsOp').value, value }] : [], in_words: $('rsWords').value.trim() || null });
-    e.target.reset(); $('rsBox').open = false; toast('Saved.'); renderInsights();
+    e.target.reset(); $('rsBox').open = false; toast('Saved.'); await renderInsights(); ($('rsBox').hidden ? $('pfReasonH') : $('rsBox').querySelector('summary')).focus();
   } catch (x) { toast(x.message); }
 };
 
@@ -1151,7 +1203,7 @@ function rich(text) {
 }
 const assistant = () => { const on = ASK.assistants.filter(a => a.installed), want = store.get('lt.askWho', ''); return on.find(a => a.id === want) || on[0]; };
 async function openAsk(question) {
-  view('vAsk', 'ask'); $('askSetup').hidden = true; $('askMain').hidden = true; $('btnAskNew').hidden = true;
+  view('vAsk', 'ask', 'Ask'); $('askSetup').hidden = true; $('askMain').hidden = true; $('btnAskNew').hidden = true;
   try { ASK = await api('/ask'); } catch (e) { toast(e.message); return; }
   const card = clear($('askSetup')), who = assistant();
   $('askSub').textContent = who ? `Answered by ${who.name} from your own holdings.` : 'Answered by the AI tool you already use.';
@@ -1177,34 +1229,40 @@ async function openAsk(question) {
   if (question) { $('askText').value = question; history.replaceState(null, '', '#/ask'); }
   drawAsk(); $('askText').focus();
 }
-$('askWho').onchange = () => { store.set('lt.askWho', $('askWho').value); openAsk($('askText').value); };
+$('askWho').onchange = async () => { store.set('lt.askWho', $('askWho').value); await openAsk($('askText').value); if (!$('askMain').hidden) $('askWho').focus(); };
 for (const b of $('askLevel').querySelectorAll('button')) b.onclick = () => { ASK_LEVEL = b.dataset.level; store.set('lt.level', ASK_LEVEL); drawLevel(); };
 function drawLevel() { for (const b of $('askLevel').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.level === ASK_LEVEL)); }
+const noNext = t => t.replace(/\n?\**Next:[^\n]*$/, '');
+function drawAskBar() { drawLevel(); $('btnAskNew').hidden = !CHAT.length; $('btnAsk').textContent = ASKING ? 'Stop' : 'Ask'; }
+function askMsg(m, i) {
+  if (m.role === 'user') return el('div', { class: 'msg me' }, el('span', { class: 'sr', text: 'You asked: ' }), m.text);
+  if (m.error) return el('div', { class: 'msg err-card' }, el('span', { text: m.error }), el('button', { class: 'btn sm', type: 'button', onclick: () => { const q = CHAT[i - 1].text; CHAT = CHAT.slice(0, i - 1); sendAsk(q); } }, 'Try again'));
+  const last = i === CHAT.length - 1, busy = last && ASKING;
+  return el('div', { class: 'msg ai' }, el('h2', { class: 'sr', text: 'Answer' }), rich(noNext(m.text)), busy ? el('div', { class: 'doing' }, el('i'), m.doing || 'Thinking') : null,
+    !busy && m.stopped ? el('div', { class: 'by', text: 'Stopped.' }) : null,
+    !busy && last && m.next && m.next.length ? el('div', { class: 'asks', style: 'margin-top:12px' }, m.next.map(q => el('button', { type: 'button', onclick: () => sendAsk(q), text: q }))) : null);
+}
+/* While an answer arrives only the last message is drawn again, so earlier ones stay put for anyone reading, selecting or tabbing through them. */
+function drawLastAsk() { drawAskBar(); const i = CHAT.length - 1, old = $('askChat').children[i]; if (old) old.replaceWith(askMsg(CHAT[i], i)); }
 function drawAsk() {
-  drawLevel(); $('btnAskNew').hidden = !CHAT.length; $('btnAsk').textContent = ASKING ? 'Stop' : 'Ask';
+  drawAskBar();
   const start = clear($('askStart')), ex = ASK.example[0];
   if (!CHAT.length) {
     start.append(el('p', { class: 'muted', style: 'margin:0 0 10px', text: 'Try one of these, or type your own.' }), el('div', { class: 'asks', style: 'margin-bottom:18px' },
       ['What can I add?', ...(ex ? [`Why is ${ex} moving?`, `Can I sell ${ex}?`] : []), 'What are my biggest risks?', 'Explain my portfolio like I am new to this', 'What has my trading cost me?'].map(q => el('button', { type: 'button', onclick: () => sendAsk(q), text: q }))));
   }
-  clear($('askChat')).append(...CHAT.map((m, i) => {
-    if (m.role === 'user') return el('div', { class: 'msg me', text: m.text });
-    if (m.error) return el('div', { class: 'msg err-card' }, el('span', { text: m.error }), el('button', { class: 'btn sm', type: 'button', onclick: () => { const q = CHAT[i - 1].text; CHAT = CHAT.slice(0, i - 1); sendAsk(q); } }, 'Try again'));
-    const last = i === CHAT.length - 1, busy = last && ASKING;
-    return el('div', { class: 'msg ai' }, rich(m.text.replace(/\n?\**Next:[^\n]*$/, '')), busy ? el('div', { class: 'doing' }, el('i'), m.doing || 'Thinking') : null,
-      !busy && m.stopped ? el('div', { class: 'by', text: 'Stopped.' }) : null,
-      !busy && last && m.next && m.next.length ? el('div', { class: 'asks', style: 'margin-top:12px' }, m.next.map(q => el('button', { type: 'button', onclick: () => sendAsk(q), text: q }))) : null);
-  }));
+  clear($('askChat')).append(...CHAT.map(askMsg));
 }
 async function sendAsk(q) {
   q = (q || '').trim(); if (!q || ASKING) return;
   const past = CHAT.filter((m, i) => m.text && !m.error && !(CHAT[i + 1] || {}).error).map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', text: m.text })).slice(-8);
   const a = { role: 'assistant', text: '', doing: 'Starting' };
   CHAT.push({ role: 'user', text: q }, a); $('askText').value = ''; fitAsk();
-  const ctl = ASKING = new AbortController(); drawAsk();
+  const ctl = ASKING = new AbortController(); drawAsk(); announce('Working on it');
+  if (lostFocus()) $('askChat').focus({ preventScroll: true });      // the button that was pressed is gone
   const near = () => innerHeight + scrollY > document.body.scrollHeight - 160, down = () => scrollTo(0, document.body.scrollHeight); down();
   const take = ev => {
-    if (ev.type === 'doing') { a.text = ''; a.doing = ev.text; } else if (ev.type === 'text') { a.text += ev.text; a.doing = 'Writing'; }
+    if (ev.type === 'doing') { if (ev.text !== a.doing) announce(ev.text); a.text = ''; a.doing = ev.text; } else if (ev.type === 'text') { a.text += ev.text; a.doing = 'Writing'; }
     else if (ev.type === 'answer') { a.text = ev.text; a.next = ev.follow_ups; a.done = true; } else if (ev.type === 'error') { a.error = ev.message; a.done = true; }
   };
   try {
@@ -1214,14 +1272,15 @@ async function sendAsk(q) {
     for (;;) {
       const { value, done } = await read.read(); if (done) break;
       buf += dec.decode(value, { stream: true }); const lines = buf.split('\n'); buf = lines.pop();
-      const stay = near(); for (const l of lines) if (l) take(JSON.parse(l)); drawAsk(); if (stay) down();
+      const stay = near(); for (const l of lines) if (l) take(JSON.parse(l)); if (CHAT.includes(a)) drawLastAsk(); if (stay) down();
     }
     if (!a.done) a.error = 'The answer was cut off. Try again.';
   } catch (e) {
     if (ctl.signal.aborted) a.stopped = true; else a.error = e.message === 'Failed to fetch' ? 'Cannot reach LearnTrade. Is it still running?' : e.message;
   }
   if (ASKING === ctl) ASKING = null;
-  if (CHAT.includes(a)) drawAsk();
+  if (!CHAT.includes(a)) return;
+  drawLastAsk(); announce(a.error || (a.stopped ? 'Stopped.' : 'Answer: ' + noNext(a.text).replace(/[*`#]/g, '')));
 }
 const fitAsk = () => { const t = $('askText'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 180) + 'px'; };
 $('askText').oninput = fitAsk;
