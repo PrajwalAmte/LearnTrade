@@ -263,29 +263,38 @@ def analyse(store: Any, holdings: list[Holding], now: datetime | None = None) ->
                             for r in left_out]
 
     # Worth knowing (facts, not advice) ------------------------------------------------------------
-    facts: list[str] = []
+    # "rule" and "name" match the portfolio checks, so a page showing both can say each thing once.
+    facts: list[dict[str, str]] = []
+
+    def fact(rule: str, name: str, text: str) -> None:
+        facts.append({"rule": rule, "name": name, "text": text})
+
     for r in rows:
         if r["weight"] and r["weight"] > HOLDING_LIMIT:
-            facts.append(f"{r['name']} is {r['weight']:.0%} of the portfolio; a 20% fall in it alone "
-                         f"would take about {0.2 * r['weight']:.0%} off the total.")
+            fact("max_stock", r["name"], f"{r['name']} is {r['weight']:.0%} of the portfolio; a "
+                 f"20% fall in it alone would take about {0.2 * r['weight']:.0%} off the total.")
     for s in sector_rows:
         if s["label"] != "Unknown" and s["weight"] > SECTOR_LIMIT and stock_total:
-            facts.append(f"{s['label']} is {s['weight']:.0%} of your directly held stocks "
-                         f"({s['weight_of_total']:.0%} of everything).")
+            fact("max_sector", s["label"], f"{s['label']} is {s['weight']:.0%} of your directly "
+                 f"held stocks ({s['weight_of_total']:.0%} of everything).")
     if stock_total:
         sm = (by_size.get("small", 0) + by_size.get("mid", 0)) / stock_total
         if sm > SMALL_MID_LIMIT:
-            facts.append(f"Small and mid-size companies are {sm:.0%} of your directly held stocks. "
-                         "They usually swing more than large ones, in both directions.")
+            fact("max_small_mid", "small and mid caps", f"Small and mid-size companies are {sm:.0%} "
+                 "of your directly held stocks. They usually swing more than large ones, in both "
+                 "directions.")
     metals = by_class.get("Gold", 0) + by_class.get("Silver", 0)
     if total and metals / total > 0.05:
-        facts.append(f"Gold and silver are {metals / total:.0%} of the portfolio.")
+        fact("metals", "gold and silver",
+             f"Gold and silver are {metals / total:.0%} of the portfolio.")
     for r in rows:
         if r["pnl_pct"] is not None and r["pnl_pct"] <= -0.20:
-            facts.append(f"{r['name']} is {-r['pnl_pct']:.0%} below what you paid.")
+            fact("loss_from_cost", r["name"],
+                 f"{r['name']} is {-r['pnl_pct']:.0%} below what you paid.")
     for p in risk.get("moving_together", [])[:3]:
-        facts.append(f"{p['a']} and {p['b']} have moved almost in step over the last year "
-                     f"(correlation {p['correlation']:.2f}), so they add less spread than two holdings usually do.")
+        fact("moving_together", f"{p['a']} + {p['b']}",
+             f"{p['a']} and {p['b']} have moved almost in step over the last year (correlation "
+             f"{p['correlation']:.2f}), so they add less spread than two holdings usually do.")
     if risk.get("left_out"):
         names = ", ".join(f"{x['name']} ({x['days']} days)" for x in risk["left_out"])
         notes.append(f"Too little price history to include in the last-year risk: {names}. The risk "
@@ -316,6 +325,7 @@ def analyse(store: Any, holdings: list[Holding], now: datetime | None = None) ->
         },
         "concentration": concentration,
         "risk": risk,
-        "worth_knowing": facts,
+        "worth_knowing": [f["text"] for f in facts],
+        "facts": facts,
         "notes": notes,
     }

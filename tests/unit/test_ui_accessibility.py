@@ -100,11 +100,13 @@ def test_skip_to_content_does_not_leave_the_page_you_are_on():
 
 def test_tabs_are_joined_to_what_they_show_and_answer_to_the_arrow_keys():
     tabs = [a for t, a in TAGS if a.get("role") == "tab"]
-    assert len(tabs) == 3
+    # Three on a stock's page and three on the portfolio's.
+    assert [a["id"].split("-")[0] for a in tabs] == ["tab"] * 3 + ["ptab"] * 3
     for tab in tabs:
         panel = BY_ID[tab["aria-controls"]][1]
         assert panel["role"] == "tabpanel" and panel["aria-labelledby"] == tab["id"]
     assert "ArrowRight" in JS and "ArrowLeft" in JS
+    assert "wireTabs($('dTabs'), setTab)" in JS and "wireTabs($('pfTabs'), setPfTab)" in JS
 
 
 # ── Screen readers ───────────────────────────────────────────────────────────

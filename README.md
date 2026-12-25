@@ -95,7 +95,9 @@ Click **My portfolio** (top right), or **Analyse my portfolio** on the first scr
   - your directly held stocks by sector and by company size (large, mid, small)
   - concentration: your biggest holding, your top five, and how many equal-sized holdings the portfolio behaves like
   - the last year for your current mix: return, how much it swings, its worst fall, and holdings that move almost in step
-  - **Worth knowing:** plain facts such as "Financial Services is 65% of your stocks" or "this holding is 46% below what you paid". These describe your portfolio; they are not advice to buy or sell.
+  - **Needs attention:** one line for each stock or sector that is past a limit, far below its high, or no longer fits the reason you gave for owning it, for example "46% below your cost (limit 25%)". Other plain facts are under **Also worth knowing**. These describe your portfolio; they are not advice to buy or sell.
+- **Three tabs:** **Overview** has the points above, your holdings (the 10 largest first) and how they are spread. **Decisions** has the checks before you trade, your reasons for owning each stock, and what it would take to get back inside the limits. **Returns & tax** needs your tradebook (see [below](#managing-your-portfolio)).
+- **Limits:** the page uses LearnTrade's built-in limits until you set your own. Copy `config/portfolio_policy.example.toml` to `data/portfolio/policy.toml` and change the numbers.
 - **Splits and bonuses:** if your file was exported before a split or bonus (for example HDFC Bank's 1:1 bonus in August 2025), the quantity and cost are put on today's basis automatically, and the page says so.
 - **Not yet:** LearnTrade cannot see inside mutual funds, so the sector and size breakdown covers stocks you hold directly. Click **Update prices** to refresh.
 
@@ -114,7 +116,7 @@ Then ask *"Sync my Kite portfolio into LearnTrade and analyse it."* The assistan
 
 These work from your holdings, your trade history and your own rules. They use no forecasts.
 
-**First, add your trade history once.** In Zerodha Console open **Reports > Tradebook**, download the equity and mutual-fund tradebooks (one file per year, as far back as you have traded) and upload them like a holdings file, or run `uv run learntrade portfolio import tradebook-2025.csv`. Kite syncs add each day's new trades. For things Zerodha does not list as trades (IPO allotments, buybacks, transfers), upload a small CSV of your own with the columns `trade_date, symbol, trade_type, quantity, price`. LearnTrade tells you wherever the history does not add up to what you hold.
+**First, add your trade history once.** In Zerodha Console open **Reports > Tradebook**, download the equity and mutual-fund tradebooks (one file per year, as far back as you have traded) and upload them with **Add tradebook** under **My portfolio > Returns & tax**, or run `uv run learntrade portfolio import tradebook-2025.csv`. Kite syncs add each day's new trades. For things Zerodha does not list as trades (IPO allotments, buybacks, transfers), upload a small CSV of your own with the columns `trade_date, symbol, trade_type, quantity, price`. LearnTrade tells you wherever the history does not add up to what you hold.
 
 | What you get | Terminal | Notes |
 |---|---|---|

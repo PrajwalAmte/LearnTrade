@@ -182,7 +182,8 @@ def performance(state: State) -> dict[str, Any]:
     none = [r["name"] for r in gaps if r["in_ledger"] <= 1e-9]
     partial = [r["name"] for r in gaps if r["in_ledger"] > 1e-9]
     if none:
-        out["notes"].append(f"No trades recorded for {len(none)} holdings: "
+        out["notes"].append(f"No trades recorded for {len(none)} "
+                            f"holding{'' if len(none) == 1 else 's'}: "
                             + ", ".join(none[:8]) + (" and others" if len(none) > 8 else "") + ".")
     if partial:
         out["notes"].append("Part of the history is missing (older buys, IPO, bonus or transfer) "

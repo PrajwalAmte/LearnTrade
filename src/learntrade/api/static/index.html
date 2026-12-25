@@ -73,7 +73,6 @@ summary{padding:3px 0}
   .d-price{text-align:left}
   .toolbar .field,.toolbar .grow{flex:1 1 100%}
   .toolbar .seg{width:100%}.toolbar .seg button{flex:1}
-  .kpis{grid-template-columns:1fr 1fr}.kpis .kpi:last-child{grid-column:1/-1}.kpi{padding:12px 14px}.kpi .v{font-size:22px}
   h1{font-size:22px}
 }
 @media(max-width:380px){.brand{font-size:0;gap:0}}   /* only the picture: the name would push the page sideways when zoomed in */
@@ -126,6 +125,8 @@ textarea{min-height:92px;resize:vertical}
 .kpi{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;box-shadow:var(--shadow)}
 .kpi .k{font-size:12.5px;color:var(--muted);font-weight:600}
 .kpi .v{font-size:26px;font-weight:700;margin:2px 0}
+@media(max-width:640px){.kpis{grid-template-columns:1fr 1fr;gap:10px}.kpis .kpi:last-child{grid-column:1/-1}.kpi{padding:12px 14px}.kpi .v{font-size:22px}}
+@media(max-width:340px){.kpis{grid-template-columns:1fr}}
 .skel{background:linear-gradient(90deg,var(--line) 25%,var(--surface2) 50%,var(--line) 75%);background-size:200% 100%;animation:sh 1.3s infinite;border-radius:8px}
 @keyframes sh{to{background-position:-200% 0}}
 @media (prefers-reduced-motion:reduce){.skel{animation:none}*{scroll-behavior:auto!important}}
@@ -183,6 +184,7 @@ tr.link:focus-within td{background:var(--surface2)}
   table.rt tbody tr:last-child{border-bottom:0}
   table.rt td{border:0;padding:0}
   table.rt td.first,table.rt td.pos2{grid-column:1/-1}
+  #pfTable td.pos2{grid-column:span 2}
   table.rt td.rk{display:none}
   table.rt td.num{text-align:left}
   table.rt td[data-label]::before{content:attr(data-label);display:block;font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.02em;margin-bottom:1px;white-space:nowrap}
@@ -246,16 +248,33 @@ details.why ul{margin:6px 0 0 18px;padding:0}
 .drop input{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}   /* out of sight, still reachable by keyboard */
 .drop:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
 .files{margin:10px 0 0;padding:0;list-style:none;display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
-.donut-wrap{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
-.donut{width:150px;height:150px;flex:none}
-.leg{display:grid;gap:6px;font-size:14px;flex:1;min-width:180px}
+.donut-wrap{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.donut{width:104px;height:104px;flex:none}
+.leg{display:grid;gap:6px;font-size:14px;flex:1;min-width:150px}
 .leg div{display:flex;align-items:center;gap:8px}
 .leg i{width:11px;height:11px;border-radius:3px;flex:none}
 .leg span:last-child{margin-left:auto;font-weight:700}
 .bars{margin:6px 0 14px}
 .bars .r{display:grid;grid-template-columns:minmax(110px,190px) 1fr 44px;gap:10px;align-items:center;margin:6px 0;font-size:14px}
 .bars .t{height:10px;border-radius:6px;background:var(--line);overflow:hidden}.bars .t i{display:block;height:100%;background:var(--accent)}
-.callgroups{display:grid;gap:10px}
+.spread{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:18px 30px;margin-top:14px}
+.spread .bars{margin:10px 0 0}.spread .bars .r{grid-template-columns:minmax(0,1fr) minmax(60px,38%) 38px}
+.pf-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:14px}
+.pf-head>div:last-child{display:flex;gap:8px;flex-wrap:wrap}
+.askrow{display:flex;gap:8px 12px;align-items:baseline;margin-bottom:12px}
+.askrow>span{flex:none;font-size:13.5px;font-weight:600;color:var(--muted)}
+@media(max-width:640px){.askrow{display:block}.askrow>span{display:block;margin-bottom:6px}.askrow .asks{gap:6px}.askrow .asks button{font-size:13.5px;padding:6px 12px}}
+.att h3{margin:14px 0 2px;font-size:14px}
+.att ul.rows{list-style:none;margin:0;padding:0}
+.att .rows li{display:grid;grid-template-columns:minmax(140px,230px) 1fr;gap:0 18px;align-items:baseline;padding:7px 0;border-top:1px solid var(--line);font-size:14px}
+.att .rows li:first-child{border-top:0}
+.att .rows b a{color:inherit;text-decoration:none;border-bottom:1px dotted var(--muted);display:inline-block;line-height:24px}
+.att .rows b a:hover{color:var(--accent)}
+.att .rows li>span{color:var(--ink2)}
+@media(max-width:640px){.att .rows li{grid-template-columns:1fr}}
+.plain{margin:8px 0 0;padding-left:18px}.plain:empty{display:none}
+.more{display:flex;gap:6px 14px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.callgroups{display:grid;gap:10px;margin-top:10px}
 .cg{display:grid;gap:5px;justify-items:start}
 .cg .names{font-size:14px;color:var(--ink2)}
 .cg .names a{color:var(--ink2);text-decoration:none;border-bottom:1px dotted var(--muted)}
@@ -423,18 +442,52 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--s
 
   <!-- Portfolio -->
   <section id="vPf" tabindex="-1" hidden>
+    <h1 class="sr" id="pfH1">My portfolio</h1>
+    <div class="pf-head" id="pfHead" hidden>
+      <div><h1>My portfolio</h1><div class="muted small" id="pfSub"></div></div>
+      <div>
+        <button class="btn" id="btnPfRefresh"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Update prices</button>
+        <button class="btn" id="btnPfNew"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg>Replace holdings</button>
+      </div>
+    </div>
+    <div class="card" id="pfImport">
+      <h2 id="pfImportH">Upload your holdings</h2>
+      <p class="card-sub" id="pfImportSub"></p>
+      <label class="drop" id="drop" for="pfFiles" style="display:block;cursor:pointer"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg><div><b>Drop files here</b> or click to choose</div><div class="tiny muted" id="pfImportHint"></div><input type="file" id="pfFiles" multiple accept=".csv,.xlsx,.xlsm,.txt"><ul class="files" id="pfFileList"></ul></label>
+      <div style="margin-top:12px;display:flex;gap:8px"><button class="btn primary" id="btnPfImport"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg><span id="pfImportGo">Import holdings</span></button><button class="btn" id="btnPfCancel" hidden>Cancel</button></div>
+      <div id="pfErr" class="err-card" role="alert" hidden style="margin-top:12px"></div>
+    </div>
     <div id="pfBody" hidden>
-      <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:14px">
-        <div><h1>My portfolio</h1><div class="muted small" id="pfSub"></div></div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn" id="btnPfRefresh"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Update prices</button>
-          <button class="btn" id="btnPfNew"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg>Replace holdings</button>
+      <div class="callout warn small" id="pfStale" hidden><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg><div id="pfStaleText"></div></div>
+      <div class="kpis" id="pfKpis"></div>
+      <div class="askrow"><span id="pfAskL">Ask about it</span><div class="asks" id="pfAsks" role="group" aria-labelledby="pfAskL"></div></div>
+      <div class="tabs" role="tablist" id="pfTabs" aria-label="My portfolio">
+        <button role="tab" id="ptab-overview" aria-controls="pOverview" data-tab="overview" aria-selected="true">Overview</button>
+        <button role="tab" id="ptab-decide" aria-controls="pDecide" data-tab="decide" aria-selected="false" tabindex="-1">Decisions</button>
+        <button role="tab" id="ptab-money" aria-controls="pMoney" data-tab="money" aria-selected="false" tabindex="-1">Returns &amp; tax</button>
+      </div>
+
+      <div id="pOverview" role="tabpanel" aria-labelledby="ptab-overview" tabindex="0">
+      <div class="card att" id="pfAlertCard"><h2>Needs attention</h2><p class="card-sub" id="pfAlertSub"></p>
+        <div id="pfAlerts"></div>
+        <details class="why" id="pfAlsoBox" hidden><summary id="pfAlsoH"></summary><ul id="pfAlso"></ul></details>
+        <button class="btn link" id="btnPfLimits" type="button" hidden>What getting back inside the limits would take</button>
+      </div>
+      <div class="card"><h2>Holdings</h2><div class="tablewrap"><table class="rt" id="pfTable" aria-label="Holdings"><thead><tr><th scope="col">Holding</th><th scope="col" class="num">Share</th><th scope="col" class="num">Value</th><th scope="col" class="num">Profit / loss</th><th scope="col" class="num">12 months</th><th scope="col">Price position</th></tr></thead><tbody id="pfRows"></tbody></table></div>
+        <div class="more" id="pfMore" hidden><button class="btn sm" id="btnPfAll" type="button" aria-controls="pfRows"></button><span class="small muted" id="pfMoreNote"></span></div>
+        <details class="why" id="pfCallsCard"><summary>Holdings grouped by price position</summary><p style="margin-top:6px">Each holding against its own past prices. This describes, it does not tell you what to do: a buy or sell call appears only when its rule held up in testing.</p><div class="callgroups" id="pfCalls"></div></details>
+      </div>
+      <div class="card"><h2>How it is spread</h2><p class="card-sub" id="pfConc" style="margin:0"></p>
+        <div class="spread">
+          <div><h3>Everything you own</h3><div class="donut-wrap" id="pfDonut"></div></div>
+          <div id="pfSectorCard"><h3>Stocks by sector</h3><div class="bars" id="pfSector"></div></div>
+          <div id="pfSizeCard"><h3>Stocks by company size</h3><div class="bars" id="pfSize"></div></div>
         </div>
       </div>
-      <div class="callout warn small" id="pfStale" hidden style="margin-bottom:14px"></div>
-      <div class="kpis" id="pfKpis"></div>
-      <div class="card" id="pfAskCard"><h2>Ask about it</h2><p class="card-sub">Get an answer in plain words, worked out from your own holdings.</p><div class="asks" id="pfAsks"></div></div>
-      <div class="card" id="pfAlertCard" hidden><h2>Needs attention</h2><p class="card-sub">From your own limits, targets and stops.</p><ul class="small" id="pfAlerts" style="margin:8px 0 0;padding-left:18px"></ul></div>
+      <details class="why" id="pfNotesBox"><summary>About these figures</summary><ul id="pfNotes"></ul></details>
+      </div>
+
+      <div id="pDecide" role="tabpanel" aria-labelledby="ptab-decide" tabindex="0" hidden>
       <div class="card"><h2>Before you trade</h2><p class="card-sub">See what a purchase or sale would change, or what is behind a price move. The decision stays yours.</p>
         <form id="tcForm">
           <div class="seg" id="tcWhat" role="group" aria-label="What to check"><button type="button" data-what="buy" aria-pressed="true">Buying</button><button type="button" data-what="sell" aria-pressed="false">Selling</button><button type="button" data-what="why" aria-pressed="false">Why it moved</button></div>
@@ -463,33 +516,21 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--s
           </form>
         </details>
       </div>
-      <div class="card" id="pfWaitCard" hidden><h2>Worth waiting for lower tax?</h2><p class="card-sub">Shares in profit that are close to counting as long term.</p><div id="pfWait"></div></div>
-      <div class="card" id="pfGhostCard" hidden><h2>You against the you who did nothing</h2><p class="card-sub" id="pfGhostSub"></p><ul class="small" id="pfGhost" style="margin:8px 0 0;padding-left:18px"></ul><ul class="small muted" id="pfGhostNotes" style="padding-left:18px"></ul></div>
-      <div class="card" id="pfPerfCard" hidden><h2>Returns against the Nifty</h2><p class="card-sub" id="pfPerfSub"></p><div class="facts" id="pfPerf"></div><ul class="small muted" id="pfPerfNotes" style="padding-left:18px"></ul></div>
-      <div class="grid2">
-        <div class="card" id="pfTaxCard" hidden><h2>Capital gains this year</h2><p class="card-sub" id="pfTaxSub"></p><ul class="small" id="pfTax" style="margin:8px 0 0;padding-left:18px"></ul></div>
-        <div class="card" id="pfRebCard" hidden><h2>Back inside your limits</h2><p class="card-sub">What your rules imply, with tax and charges. Not a recommendation.</p><ul class="small" id="pfReb" style="margin:8px 0 0;padding-left:18px"></ul></div>
+      <div class="card" id="pfRebCard" hidden><h2 id="pfRebH" tabindex="-1">Back inside the limits</h2><p class="card-sub" id="pfRebSub"></p><ul class="small plain" id="pfReb"></ul><ul class="small muted plain" id="pfRebNotes"></ul></div>
+      <div class="card" id="pfIdeasCard" hidden><h2>Stocks worth a look</h2><p class="card-sub" id="pfIdeasSub"></p><div id="pfIdeas"></div></div>
       </div>
-      <div class="card" id="pfWorthCard"><h2>Worth knowing</h2><ul class="small" id="pfWorth" style="margin:8px 0 0;padding-left:18px"></ul></div>
-      <div class="grid2">
-        <div class="card" id="pfCallsCard"><h2>Where each price sits</h2><p class="card-sub">Each holding against its own past prices. This describes, it does not tell you what to do: a buy or sell call appears only when its rule held up in testing.</p><div class="callgroups" id="pfCalls"></div></div>
-        <div class="card"><h2>What you own</h2><div class="donut-wrap" id="pfDonut"></div></div>
+
+      <div id="pMoney" role="tabpanel" aria-labelledby="ptab-money" tabindex="0" hidden>
+      <div id="pfMoneyErr"></div>
+      <div class="card" id="pfNoTrades" hidden><h2>Add your tradebook to see your returns and tax</h2><p class="card-sub">Your holdings show what you own now. The tradebook lists every trade, so it can also show:</p>
+        <ul class="small plain"><li>your return a year, next to the same money in the Nifty</li><li>this year's capital gains and the estimated tax</li><li>which shares cost less tax if you wait a little before selling</li><li>what your past sales gained or cost you, against keeping the shares</li></ul>
+        <div style="margin-top:14px"><button class="btn primary" id="btnPfTrades" type="button"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg>Add tradebook</button></div>
       </div>
-      <div class="card" id="pfIdeasCard"><h2>Stocks worth a look</h2><p class="card-sub" id="pfIdeasSub"></p><div id="pfIdeas"></div></div>
-      <div class="card"><h2>Holdings</h2><div class="tablewrap"><table class="rt" id="pfTable" aria-label="Holdings"><thead><tr><th scope="col">Holding</th><th scope="col" class="num">Share</th><th scope="col" class="num">Value</th><th scope="col" class="num">Profit / loss</th><th scope="col" class="num">12 months</th><th scope="col">Price position</th></tr></thead><tbody id="pfRows"></tbody></table></div></div>
-      <div class="grid2">
-        <div class="card" id="pfSectorCard"><h2>Stocks by sector</h2><div class="bars" id="pfSector"></div></div>
-        <div class="card" id="pfSizeCard"><h2>Stocks by company size</h2><div class="bars" id="pfSize"></div><p class="small muted" id="pfConc"></p></div>
+      <div class="card" id="pfPerfCard" hidden><h2>Returns against the Nifty</h2><p class="card-sub" id="pfPerfSub"></p><div class="facts" id="pfPerf"></div><ul class="small muted plain" id="pfPerfNotes"></ul></div>
+      <div class="card" id="pfTaxCard" hidden><h2>Capital gains this year</h2><p class="card-sub" id="pfTaxSub"></p><ul class="small plain" id="pfTax"></ul><ul class="small muted plain" id="pfTaxNotes"></ul></div>
+      <div class="card" id="pfWaitCard" hidden><h2>Worth waiting for lower tax?</h2><p class="card-sub">Shares in profit that do not count as long term yet.</p><div id="pfWait"></div></div>
+      <div class="card" id="pfGhostCard" hidden><h2>You against the you who did nothing</h2><p class="card-sub" id="pfGhostSub"></p><ul class="small plain" id="pfGhost"></ul><ul class="small muted plain" id="pfGhostNotes"></ul></div>
       </div>
-      <ul class="small muted" id="pfNotes" style="padding-left:18px"></ul>
-    </div>
-    <h1 class="sr" id="pfH1">My portfolio</h1>
-    <div class="card" id="pfImport">
-      <h2>Upload your holdings</h2>
-      <p class="card-sub">Zerodha (Kite or Console), Groww, or any CSV or Excel file with a name, symbol or ISIN column and a quantity column. Add a stocks file and a mutual funds file together if you have both. Nothing leaves your computer except price lookups.</p>
-      <label class="drop" id="drop" for="pfFiles" style="display:block;cursor:pointer"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg><div><b>Drop files here</b> or click to choose</div><div class="tiny muted">Holdings files, or Zerodha Console tradebooks for returns and tax. CSV, XLSX, up to 5 MB each</div><input type="file" id="pfFiles" multiple accept=".csv,.xlsx,.xlsm,.txt"><ul class="files" id="pfFileList"></ul></label>
-      <div style="margin-top:12px;display:flex;gap:8px"><button class="btn primary" id="btnPfImport"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg>Import holdings</button><button class="btn" id="btnPfCancel" hidden>Cancel</button></div>
-      <div id="pfErr" class="err-card" role="alert" hidden style="margin-top:12px"></div>
     </div>
   </section>
 
@@ -799,17 +840,19 @@ const actBadge = (c, lg) => el('span', { class: 'act' + (lg ? ' lg' : '') + (c.a
 
 /* ── Stock detail ─────────────────────────────────────────────────────────── */
 $('btnBack').onclick = () => { if (ARRIVED) history.back(); else go('/'); };
-for (const b of $('dTabs').children) b.onclick = () => setTab(b.dataset.tab);
-$('dTabs').onkeydown = e => {
-  const all = [...$('dTabs').children], i = all.indexOf(e.target), to = { ArrowRight: i + 1, ArrowLeft: i - 1 + all.length, Home: 0, End: all.length - 1 }[e.key];
-  if (i < 0 || to === undefined) return;
-  e.preventDefault(); const b = all[to % all.length]; setTab(b.dataset.tab); b.focus();
-};
-function setTab(t) {
-  for (const b of $('dTabs').children) { const on = b.dataset.tab === t; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; }
-  $('tOverview').hidden = t !== 'overview'; $('tFund').hidden = t !== 'fund'; $('tOthers').hidden = t !== 'others';
-  if (t === 'overview') drawChart();
+function showTab(list, t) {
+  for (const b of list.children) { const on = b.dataset.tab === t; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; $(b.getAttribute('aria-controls')).hidden = !on; }
 }
+function wireTabs(list, set) {
+  for (const b of list.children) b.onclick = () => set(b.dataset.tab);
+  list.onkeydown = e => {
+    const all = [...list.children], i = all.indexOf(e.target), to = { ArrowRight: i + 1, ArrowLeft: i - 1 + all.length, Home: 0, End: all.length - 1 }[e.key];
+    if (i < 0 || to === undefined) return;
+    e.preventDefault(); const b = all[to % all.length]; set(b.dataset.tab); b.focus();
+  };
+}
+wireTabs($('dTabs'), setTab); wireTabs($('pfTabs'), setPfTab);
+function setTab(t) { showTab($('dTabs'), t); if (t === 'overview') drawChart(); }
 async function openStock(iid, opts = {}) {
   view('vDetail', 'stocks', iid.split(':')[1]); DETAIL = null;
   $('dName').textContent = iid.split(':')[1]; $('dSub').textContent = 'Loading… a stock outside your list can take a few seconds.';
@@ -978,7 +1021,21 @@ function renderOthersTab(d) {
 }
 
 /* ── Portfolio ────────────────────────────────────────────────────────────── */
-let PF_FILES = [];
+let PF_FILES = [], PF_TAB = 'overview', PF_ALL = false, HAS_TRADES = null;
+const PF_TOP = 10;                       // holdings listed before "Show all"
+function setPfTab(t) { PF_TAB = t; showTab($('pfTabs'), t); }
+/* The same box takes a first upload, a new holdings file or a tradebook; only the words differ. */
+const IMPORTS = {
+  first: ['Upload your holdings', 'Zerodha (Kite or Console), Groww, or any CSV or Excel file with a name, symbol or ISIN column and a quantity column. Add a stocks file and a mutual funds file together if you have both. Nothing leaves your computer except price lookups.', 'Holdings files, or Zerodha Console tradebooks for returns and tax. CSV, XLSX, up to 5 MB each', 'Import holdings'],
+  replace: ['Replace your holdings', 'The new files take the place of the holdings shown here, so add your stocks and your mutual funds together. Nothing leaves your computer except price lookups.', 'Holdings files from your broker. CSV, XLSX, up to 5 MB each', 'Replace holdings'],
+  trades: ['Add your tradebook', 'In Zerodha Console open Reports, then Tradebook. Download one file for each year you have traded, for equity and for mutual funds, and add them all here. Your holdings stay as they are.', 'Tradebook files. CSV, XLSX, up to 5 MB each', 'Add tradebook'],
+};
+function setImport(kind) { ['pfImportH', 'pfImportSub', 'pfImportHint', 'pfImportGo'].forEach((id, i) => { $(id).textContent = IMPORTS[kind][i]; }); $('pfImport').dataset.kind = kind; }
+let IMPORT_FROM = null;
+function openImport(kind, from) {
+  setImport(kind); setFiles([]); IMPORT_FROM = from;
+  $('pfErr').hidden = true; $('pfImport').hidden = false; $('btnPfCancel').hidden = false; $('pfFiles').focus({ preventScroll: true }); window.scrollTo(0, 0);
+}
 function setFiles(list) {
   PF_FILES = [...list];
   if (PF_FILES.length) announce('Chosen: ' + PF_FILES.map(f => f.name).join(', '));
@@ -991,13 +1048,15 @@ for (const ev of ['dragleave', 'drop']) drop.addEventListener(ev, e => { e.preve
 drop.addEventListener('drop', e => { if (e.dataTransfer.files.length) setFiles(e.dataTransfer.files); });
 $('btnPfImport').onclick = async () => {
   $('pfErr').hidden = true;
-  if (!PF_FILES.length) { $('pfErr').textContent = 'Choose your holdings file first (CSV or Excel).'; $('pfErr').hidden = false; return; }
+  if (!PF_FILES.length) { $('pfErr').textContent = `Choose your ${$('pfImport').dataset.kind === 'trades' ? 'tradebook' : 'holdings'} file first (CSV or Excel).`; $('pfErr').hidden = false; return; }
   const fd = new FormData(); for (const f of PF_FILES) fd.append('files', f);
   try { const j = await api('/portfolio/import', { method: 'POST', body: fd }); trackJob(j.id, '/portfolio'); } catch (e) { $('pfErr').textContent = e.message; $('pfErr').hidden = false; }
 };
 $('btnPfRefresh').onclick = async () => { try { const j = await post('/portfolio/refresh'); trackJob(j.id, '/portfolio'); } catch (e) { toast(e.message); } };
-$('btnPfNew').onclick = () => { $('pfImport').hidden = false; $('btnPfCancel').hidden = false; $('pfFiles').focus({ preventScroll: true }); reveal($('pfImport')); };
-$('btnPfCancel').onclick = () => { $('pfImport').hidden = true; $('btnPfNew').focus(); };
+$('btnPfNew').onclick = e => openImport('replace', e.currentTarget);
+$('btnPfTrades').onclick = e => openImport('trades', e.currentTarget);
+$('btnPfCancel').onclick = () => { $('pfImport').hidden = true; if (IMPORT_FROM) IMPORT_FROM.focus(); };
+$('btnPfLimits').onclick = () => { setPfTab('decide'); $('pfRebH').focus({ preventScroll: true }); reveal($('pfRebCard')); };
 
 function bars(id, items) {
   clear($(id)).append(...items.map(x => el('div', { class: 'r' }, el('div', { text: x.label }), el('div', { class: 't' }, el('i', { style: `width:${Math.max(1, Math.round(x.weight * 100))}%` })), el('div', { style: 'text-align:right', text: (x.weight * 100).toFixed(0) + '%' }))));
@@ -1016,105 +1075,126 @@ function donut(items) {
   box.append(svg, leg);
 }
 const niceDay = s => new Date(String(s).slice(0, 10) + 'T00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+const heldLink = h => h && h.id && h.id.startsWith('X') && h.kind !== 'fund' ? stockHref(h.id) : null;
 async function openPf() {
   view('vPf', 'pf', 'My portfolio'); $('pfErr').hidden = true; PF_FILES = []; clear($('pfFileList')); $('btnPfCancel').hidden = true;
-  $('pfBody').hidden = true; $('pfImport').hidden = false; $('pfH1').hidden = false;
+  $('pfBody').hidden = $('pfHead').hidden = true; $('pfImport').hidden = false; $('pfH1').hidden = false; setImport('first');
   let d; try { d = await api('/portfolio'); } catch (e) { $('pfErr').textContent = e.message; $('pfErr').hidden = false; return; }
   if (!d.ready) return;
-  $('pfBody').hidden = false; $('pfImport').hidden = true; $('pfH1').hidden = true;
-  const t = d.totals, r = d.risk || {};
-  $('pfSub').textContent = `${t.holdings} holdings from ${d.source}, imported ${niceDay(d.imported_at)}. Market prices for ${t.priced_from_market} of them${d.prices ? ', from ' + niceDay(d.prices.date) : ''}.`;
-  $('pfStale').hidden = !(d.prices && d.prices.stale);
-  $('pfStale').textContent = d.prices && d.prices.stale ? d.prices.text + ' Press Update prices to bring these values up to date.' : '';
+  $('pfBody').hidden = $('pfHead').hidden = false; $('pfImport').hidden = true; $('pfH1').hidden = true; setPfTab(PF_TAB);
+  const t = d.totals, r = d.risk || {}, unpriced = t.holdings - t.priced_from_market;
+  $('pfSub').textContent = `${t.holdings} holding${t.holdings === 1 ? '' : 's'} from ${d.source}, updated ${niceDay(d.imported_at)}.` + (unpriced ? ` ${unpriced} without a market price.` : '');
+  showStale(d.prices && d.prices.stale ? [d.prices.text + ' Press Update prices to bring these values up to date.'] : []);
   clear($('pfKpis')).append(
     el('div', { class: 'kpi' }, el('div', { class: 'k', text: d.prices ? 'Value on ' + niceDay(d.prices.date) : 'Value' }), el('div', { class: 'v', text: money(t.value) }), el('div', { class: 'small muted', text: t.invested == null ? 'cost not in the file' : 'invested ' + money(t.invested) + (t.cost_unknown.length ? `, not counting ${t.cost_unknown.length} without a cost` : '') })),
     el('div', { class: 'kpi' }, el('div', { class: 'k', text: 'Profit / loss' }), el('div', { class: 'v ' + (t.pnl == null ? '' : t.pnl >= 0 ? 'pos' : 'neg'), text: t.pnl == null ? 'n/a' : (t.pnl >= 0 ? '+' : '−') + money(Math.abs(t.pnl)) }), el('div', { class: 'small muted', text: t.pnl_pct == null ? '' : pct(t.pnl_pct) + ' on cost' })),
     el('div', { class: 'kpi' }, el('div', { class: 'k' }, 'Last 12 months, current mix', tipEl('How today\'s mix of holdings would have behaved over the past year.')), el('div', { class: 'v', text: r.return_period == null ? 'n/a' : pct(r.return_period) }), el('div', { class: 'small muted', text: r.volatility == null ? 'not enough price history' : `swings ${(r.volatility * 100).toFixed(0)}% a year · worst fall ${pct(r.max_drawdown, 0)}` })));
-  $('pfWorthCard').hidden = !d.worth_knowing.length; clear($('pfWorth')).append(...d.worth_knowing.map(f => el('li', { text: f })));
   donut(d.allocation.asset_class);
   $('pfSectorCard').hidden = !d.allocation.sector.length; bars('pfSector', d.allocation.sector);
   $('pfSizeCard').hidden = !d.allocation.size.length; bars('pfSize', d.allocation.size);
   const c = d.concentration; $('pfConc').textContent = c.largest ? `Largest holding ${c.largest.name} (${(c.largest.weight * 100).toFixed(0)}%). Top five ${(c.top5_weight * 100).toFixed(0)}%. It spreads like about ${Math.round(c.effective_holdings)} equal-sized holdings.` : '';
   const body = clear($('pfRows'));
   for (const h of d.holdings) {
-    const open = h.id && (h.kind === 'stock' || h.kind === 'etf') && h.id.startsWith('X');
-    const tr = el('tr', { class: open ? 'link' : '', style: '--cols:3', onclick: open ? openRow : null },
-      el('td', { class: 'first', role: 'rowheader' }, open ? el('a', { class: 'sym', href: stockHref(h.id), text: h.name }) : el('div', { class: 'sym', text: h.name }), el('div', { class: 'sub', text: [h.asset_class, h.sector, h.size && h.kind === 'stock' ? h.size + ' company' : h.size ? h.size + ' caps' : null].filter(Boolean).join(' · ') + (h.id ? '' : ' · not found') })),
+    const href = heldLink(h);
+    body.append(el('tr', { class: href ? 'link' : '', style: '--cols:3', onclick: href ? openRow : null },
+      el('td', { class: 'first', role: 'rowheader' }, href ? el('a', { class: 'sym', href, text: h.name }) : el('div', { class: 'sym', text: h.name }), el('div', { class: 'sub', text: [h.sector ? null : h.asset_class, h.sector, h.size && h.kind === 'stock' ? h.size + ' company' : h.size ? h.size + ' caps' : null].filter(Boolean).join(' · ') + (h.id ? '' : ' · not found') })),
       el('td', { class: 'num', 'data-label': 'Share' }, h.weight == null ? '—' : (h.weight * 100).toFixed(1) + '%'),
       el('td', { class: 'num', 'data-label': 'Value' }, money(h.value)),
       el('td', { class: 'num ' + (h.pnl_pct == null ? '' : h.pnl_pct >= 0 ? 'pos' : 'neg'), 'data-label': 'Profit / loss' }, h.pnl_pct == null ? '—' : pct(h.pnl_pct)),
       el('td', { class: 'num', 'data-label': '12 months' }, h.return_1y == null ? '—' : pct(h.return_1y)),
-      el('td', { class: 'pos2', 'data-label': 'Price position' }, h.signals ? actBadge(h.signals.overall) : el('span', { class: 'muted', text: '—' })));
-    body.append(tr);
+      el('td', { class: 'pos2', 'data-label': 'Price position' }, h.signals ? actBadge(h.signals.overall) : el('span', { class: 'muted', text: '—' }))));
   }
+  showRows(d.holdings);
+  $('btnPfAll').onclick = () => { PF_ALL = !PF_ALL; showRows(d.holdings); if (PF_ALL) { const a = [...$('pfRows').children].slice(PF_TOP).map(x => x.querySelector('a')).find(Boolean); if (a) a.focus(); } };
   renderPfCalls(d);
-  renderPfManage();
   const first = d.holdings.find(h => h.kind === 'stock' && h.id);
   askButtons($('pfAsks'), ['What can I add?', ...(first ? [`Why is ${first.name} moving?`, `Can I sell ${first.name}?`] : []), 'What are my biggest risks?']);
   clear($('tcList')).append(...d.holdings.filter(h => h.id).map(h => el('option', { value: h.id.split(':')[1], text: h.name })));
   clear($('tcOut'));
+  $('pfNotesBox').hidden = !d.notes.length; items('pfNotes', d.notes);
+  await renderPfManage();
   renderInsights();
-  clear($('pfNotes')).append(...d.notes.map(x => el('li', { text: x })));
-  backToLink(); announce('Your portfolio is ready');
+  backToLink(); announce('Your portfolio is ready');      // after the checks, whose rows also open stocks
 }
+function showStale(lines) { $('pfStale').hidden = !lines.length; clear($('pfStaleText')).append(...lines.map(x => el('div', { text: x }))); }
+function showRows(holdings) {
+  const cut = holdings.length > PF_TOP + 2, top = holdings.slice(0, PF_TOP).reduce((n, h) => n + (h.weight || 0), 0);   // no button to reveal one or two rows
+  [...$('pfRows').children].forEach((tr, i) => { tr.hidden = cut && !PF_ALL && i >= PF_TOP; });
+  $('pfMore').hidden = !cut;
+  $('btnPfAll').textContent = PF_ALL ? `Show only the ${PF_TOP} largest` : `Show all ${holdings.length} holdings`;
+  $('pfMoreNote').textContent = PF_ALL ? '' : `These are the ${PF_TOP} largest, ${(top * 100).toFixed(0)}% of your portfolio.`;
+}
+const failed = (msg, again) => el('div', { class: 'err-card', role: 'alert', style: 'margin:8px 0' }, el('span', { text: msg }), el('button', { class: 'btn sm', type: 'button', onclick: again }, 'Try again'));
 async function renderPfManage() {
-  const cards = ['pfAlertCard', 'pfPerfCard', 'pfTaxCard', 'pfRebCard'];
-  for (const c of cards) $(c).hidden = true;
-  let m; try { m = await api('/portfolio/manage'); } catch (e) { toast(e.message); return; }
+  for (const c of ['pfNoTrades', 'pfPerfCard', 'pfTaxCard', 'pfRebCard', 'pfAlsoBox', 'btnPfLimits']) $(c).hidden = true;
+  $('pfAlertSub').textContent = 'Checking your holdings against the limits.'; clear($('pfMoneyErr'));
+  clear($('pfAlerts')).append(el('div', { class: 'skel', style: 'height:120px;margin-top:8px' }));
+  let m; try { m = await api('/portfolio/manage'); } catch (e) {
+    $('pfAlertSub').textContent = ''; clear($('pfAlerts')).append(failed(e.message, renderPfManage)); $('pfMoneyErr').append(failed(e.message, renderPfManage)); return; }
   if (!m.ready) return;
   const signed = v => v == null ? 'n/a' : (v >= 0 ? '+' : '−') + money(Math.abs(v));
-  const list = (id, items) => clear($(id)).append(...items.map(x => el('li', { text: x })));
-  const items = m.checks.items || [];
-  $('pfAlertCard').hidden = !items.length;
-  list('pfAlerts', items.map(i => (i.level === 'act' ? 'Act: ' : i.level === 'watch' ? 'Watch: ' : '') + i.message));
-  const p = m.performance;
-  $('pfPerfCard').hidden = false;
+  renderAttention(m.attention);
+  if (m.attention.out_of_date.length) showStale(m.attention.out_of_date);
+  HAS_TRADES = m.has_trades; $('pfNoTrades').hidden = HAS_TRADES;
+  const p = m.performance, t = m.tax, r = m.rebalance, whose = m.attention.own_limits ? 'your own' : 'the built-in';
+  $('pfPerfCard').hidden = $('pfTaxCard').hidden = !HAS_TRADES;
   clear($('pfPerf')); clear($('pfPerfNotes'));
   if (!p.available) $('pfPerfSub').textContent = p.reason;
   else {
     const rate = v => v == null ? 'n/a' : pct(v) + ' a year';
-    const fact = (k, v) => $('pfPerf').append(el('div', {}, el('div', { class: 'small muted', text: k }), el('b', { text: v })));
-    $('pfPerfSub').textContent = `Since ${p.since}. Money in ${money(p.money_in_net)}, worth ${money(p.value)}, gain ${signed(p.gain)}.`;
-    fact('Your return (XIRR)', rate(p.xirr));
-    fact('With estimated dividends', rate(p.xirr_with_dividends));
-    for (const b of p.benchmarks) fact(`Same money in ${b.name}`, `${rate(b.xirr)} (you ${signed(b.you_minus_index)})`);
-    list('pfPerfNotes', p.notes.concat(p.excluded.map(x => `Left out: ${x.name} (${x.why}).`)));
+    const add = (k, v, cls) => $('pfPerf').append(fact(k, v, cls));
+    $('pfPerfSub').textContent = `Since ${niceDay(p.since)}. Money in ${money(p.money_in_net)}, worth ${money(p.value)}, gain ${signed(p.gain)}.`;
+    add('Your return (XIRR)', rate(p.xirr));
+    if (p.dividends_estimated) add('With estimated dividends', rate(p.xirr_with_dividends));
+    for (const b of p.benchmarks) add(`Same money in ${b.name}`, rate(b.xirr)), add(`You against ${b.name}`, signed(b.you_minus_index), b.you_minus_index >= 0 ? 'pos' : 'neg');
+    items('pfPerfNotes', p.notes.concat(p.excluded.map(x => `Left out: ${x.name} (${x.why}).`)));
   }
-  const t = m.tax;
-  $('pfTaxCard').hidden = false;
   $('pfTaxSub').textContent = `FY ${t.financial_year}: estimated tax ${money(t.estimated_tax)}, long-term exemption left ${money(t.exemption_left)}.`;
-  list('pfTax', t.turning_long_term_soon.map(x => `${x.name}: ${x.quantity} units turn long term on ${x.long_term_on}.`)
-    .concat(t.lots_at_a_loss.slice(0, 5).map(x => `${x.name}: unrealised loss ${money(Math.abs(x.unrealised_loss))}.`), t.notes));
-  const r = m.rebalance;
-  $('pfRebCard').hidden = false;
-  list('pfReb', r.sells.map(s => `Sell ${s.quantity} ${s.name} (about ${money(s.value)}): ${s.why.join('; ')}. Extra tax ${s.estimated_extra_tax == null ? 'unknown' : money(s.estimated_extra_tax)}.`)
-    .concat(r.buys.map(b => `Add ${money(b.amount)} to ${b.asset_class}.`), r.notes));
+  items('pfTax', t.turning_long_term_soon.map(x => `${x.name}: ${num(x.quantity, x.quantity % 1 ? 2 : 0)} units turn long term on ${niceDay(x.long_term_on)}.`)
+    .concat(t.lots_at_a_loss.slice(0, 5).map(x => `${x.name}: unrealised loss ${money(Math.abs(x.unrealised_loss))}.`)));
+  items('pfTaxNotes', t.notes);
+  $('pfRebCard').hidden = false; $('btnPfLimits').hidden = !(r.sells.length || r.buys.length);
+  $('pfRebSub').textContent = `What it would take to meet ${whose} limits, with the extra tax.`;
+  items('pfReb', r.sells.map(s => `Sell ${num(s.quantity, s.quantity % 1 ? 2 : 0)} ${s.name} (about ${money(s.value)}): ${s.why.join('; ')}. Extra tax ${s.estimated_extra_tax == null ? 'unknown' : money(s.estimated_extra_tax)}.`)
+    .concat(r.buys.map(b => `Add ${money(b.amount)} to ${b.asset_class}.`)));
+  items('pfRebNotes', r.notes);
+}
+/* One line for each stock, sector or class, however many checks it set off. */
+function renderAttention(a) {
+  const sub = clear($('pfAlertSub')), box = clear($('pfAlerts'));
+  sub.append(a.own_limits ? 'Checked against your own limits, targets and stops.' : 'Checked against LearnTrade\'s built-in limits, because you have not set your own.');
+  if (!a.own_limits) sub.append(tipEl('To set your own, copy config/portfolio_policy.example.toml to portfolio/policy.toml inside your data folder and change the numbers.'));
+  const group = (title, rows) => rows.length && box.append(el('h3', { text: `${title} (${rows.length})` }), el('ul', { class: 'rows' }, rows.map(x => {
+    const text = x.points.join(' · ');
+    return el('li', {}, el('b', {}, x.id && x.id.startsWith('X') ? el('a', { href: stockHref(x.id), text: x.name }) : x.name), el('span', { text: text[0].toUpperCase() + text.slice(1) })); })));
+  group('Look at first', a.first); group('Keep an eye on', a.watch);
+  if (!a.first.length && !a.watch.length) box.append(el('p', { class: 'small', text: 'Nothing is past a limit.' }));
+  $('pfAlsoBox').hidden = !a.also.length; $('pfAlsoH').textContent = `Also worth knowing (${a.also.length})`; items('pfAlso', a.also);
 }
 function renderPfCalls(d) {
   const t = d.trade || {}, sm = t.summary || {}, box = clear($('pfCalls'));
   $('pfCallsCard').hidden = !Object.keys(sm).length;
-  const byName = {}; for (const h of d.holdings) byName[h.name] = h;
+  const byName = Object.fromEntries(d.holdings.map(h => [h.name, h]));
   for (const [act, names] of Object.entries(sm)) {
     box.append(el('div', { class: 'cg' }, el('span', { class: 'act' + (/^\w+$/.test(act) ? ' ' + act : ''), text: `${act} · ${names.length}` }),
-      el('div', { class: 'names' }, names.flatMap((n, i) => { const h = byName[n], ok = h && h.id && h.id.startsWith('X');
-        return [i ? ', ' : '', ok ? el('a', { href: stockHref(h.id), text: n }) : n]; }))));
+      el('div', { class: 'names' }, names.flatMap((n, i) => { const href = heldLink(byName[n]); return [i ? ', ' : '', href ? el('a', { href, text: n }) : n]; }))));
   }
   const id = t.ideas, ib = clear($('pfIdeas'));
   $('pfIdeasCard').hidden = !(id && (id.pullbacks.length || id.cheap_and_sound.length));
   if (!id) return;
   const rec = r => r && r.summary ? `${r.verdict}. ${r.summary}` : 'No track record yet.';
-  const block = (title, items, total, record) => {
+  const block = (title, items, total, record, zone) => {
     if (!items.length) return;
     ib.append(el('div', { style: 'margin:12px 0 4px' }, el('b', { text: `${title} (${total} found, top ${items.length})` }), el('div', { class: 'small muted', text: rec(record) })));
-    for (const r of items) { const z = r.swing_buy || r.long_buy, p = r.profile || {};
+    for (const r of items) { const z = r[zone], p = r.profile || {};
       ib.append(el('a', { class: 'idea', href: stockHref(r.id) },
         el('div', {}, el('span', { class: 'sym', text: r.symbol }), el('span', { class: 'muted', text: `  ${lv(r.price)}` })),
         el('div', { class: 'small muted', text: `buy zone ${lv(z[0])}–${lv(z[1])}` }),
         el('div', { class: 'mini' }, el('span', { text: `Quality ${p.quality ?? '—'}` }), el('span', { text: `Value ${p.value ?? '—'}` }), el('span', { text: `Risk ${p.risk ?? '—'}` })))); }
   };
-  block('Pullbacks in an uptrend', id.pullbacks, id.pullbacks_total, id.pullback_record);
-  block('Cheap and sound for the long term', id.cheap_and_sound, id.cheap_total, id.cheap_record);
-  $('pfIdeasSub').textContent = `From ${id.scanned} ${id.market} stocks as of ${id.as_of}. Places to start looking, with the rule's past record beside each. Stocks you own are left out.`;
+  block('Pullbacks in an uptrend', id.pullbacks, id.pullbacks_total, id.pullback_record, 'swing_buy');
+  block('Cheap and sound for the long term', id.cheap_and_sound, id.cheap_total, id.cheap_record, 'long_buy');
+  $('pfIdeasSub').textContent = `From ${id.scanned} ${{ XNSE: 'NSE', XBOM: 'BSE' }[id.market] || id.market} stocks, prices from ${/^\d{4}-/.test(id.as_of) ? niceDay(id.as_of) : id.as_of}. Places to start looking, with the rule's past record beside each. Stocks you own are left out.`;
 }
 
 /* ── Before you trade ─────────────────────────────────────────────────────── */
@@ -1148,14 +1228,14 @@ async function renderInsights() {
   items('tcRoom', d.room.stocks.map(x => x.room == null ? `${x.name}: no limit applies.` : x.room > 0 ? `${x.name}: about ${money(x.room)} more before ${x.held_back_by}.` : `${x.name}: none, it is at ${x.held_back_by}.`).concat(d.room.notes));
   renderReasons(d.reasons);
   const w = d.waiting, wb = clear($('pfWait'));
-  $('pfWaitCard').hidden = false;
+  $('pfWaitCard').hidden = $('pfGhostCard').hidden = !HAS_TRADES;       // without trades one card asks for them, not four
   if (w.lots.length) wb.append(el('ul', { class: 'facts-list small' }, w.lots.slice(0, 6).map(x => {
     const f = x.past_falls_bigger_than_that, odds = f && x.days_to_wait > 0 ? ` In the past year it fell by more than that in ${Math.round(f.share_of_periods * 100)}% of stretches this long.` : '';
-    return el('li', {}, el('b', { text: `${x.name}, ${num(x.quantity, x.quantity % 1 ? 2 : 0)} bought ${x.bought}. ` }),
+    return el('li', {}, el('b', { text: `${x.name}, ${num(x.quantity, x.quantity % 1 ? 2 : 0)} bought ${niceDay(x.bought)}. ` }),
       `Waiting ${x.days_to_wait} days saves about ${money(x.saved_by_waiting)} in tax. That is lost if the price falls more than ${(x.break_even_fall * 100).toFixed(1)}%, to ${lv(x.break_even_price)}.${odds}`); })));
   wb.append(el('p', { class: 'small muted', style: 'margin:8px 0 0', text: w.notes.join(' ') }));
-  const g = d.ghost; $('pfGhostCard').hidden = false;
-  $('pfGhostSub').textContent = g.available ? `Every share you sold since ${g.since}, kept alive and priced on ${g.as_of}.` : g.reason;
+  const g = d.ghost;
+  $('pfGhostSub').textContent = g.available ? `Every share you sold since ${niceDay(g.since)}, kept alive and priced on ${niceDay(g.as_of)}.` : g.reason;
   items('pfGhost', g.available ? g.habits.map(h => h.sentence + (h.few ? ' Too few to call it a habit yet.' : '')) : []);
   items('pfGhostNotes', g.available ? g.notes : []);
 }

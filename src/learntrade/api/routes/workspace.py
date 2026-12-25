@@ -611,6 +611,7 @@ def portfolio_manage(new_cash: float = 0.0) -> dict[str, Any]:
     """Returns, tax, items needing attention and rebalancing, from the user's holdings,
     trade history and policy. Changes nothing."""
     from learntrade.portfolio.advisor import checks, rebalance, tax_report
+    from learntrade.portfolio.attention import attention
     from learntrade.portfolio.performance import performance
     from learntrade.portfolio.state import load_state
 
@@ -622,8 +623,10 @@ def portfolio_manage(new_cash: float = 0.0) -> dict[str, Any]:
         state = load_state(store, data_dir)
         if not state.holdings:
             return {"ready": False}
+        checked = checks(store, data_dir, state)
         return {"ready": True, "performance": performance(state), "tax": tax_report(state),
-                "checks": checks(store, data_dir, state),
+                "has_trades": bool(state.trades), "checks": checked,
+                "attention": attention(checked, state.analysis, state.policy.set_by_user),
                 "rebalance": rebalance(state, max(0.0, new_cash))}
     finally:
         store.close()

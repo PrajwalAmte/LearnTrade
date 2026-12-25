@@ -224,6 +224,7 @@ def tool_portfolio() -> dict[str, Any]:
             "price_source", "note",
             "signals")
     d["holdings"] = [{k: h.get(k) for k in keep} for h in d["holdings"]]
+    d.pop("facts", None)                         # the same sentences as 'worth_knowing'
     d["about"] = ("Measured facts about the saved holdings (values in INR). 'as_of' is the day the "
                   "prices are from, which may not be today; 'prices.stale' is true when newer ones "
                   "should exist. 'price_date' is each holding's own. 'worth_knowing' lists "
@@ -364,7 +365,13 @@ def tool_tax_summary(financial_year: str | None = None) -> dict[str, Any]:
 def tool_portfolio_checks(remember: bool = True) -> dict[str, Any]:
     from learntrade.portfolio.advisor import checks
 
-    return _with_state(lambda store, data_dir, state: checks(store, data_dir, state, remember))
+    def run(store, data_dir, state):
+        out = checks(store, data_dir, state, remember)
+        for i in out["items"]:
+            i.pop("short", None)                 # the message again, cut for the web page
+        return out
+
+    return _with_state(run)
 
 
 def tool_rebalance_ideas(new_cash: float = 0.0) -> dict[str, Any]:

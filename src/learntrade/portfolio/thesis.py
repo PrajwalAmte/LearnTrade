@@ -250,12 +250,15 @@ def alerts(store: Any, data_dir: Any, state: State) -> list[dict[str, Any]]:
             if c["state"] == "broken":
                 out.append({"level": "act", "rule": f"thesis_{c['metric']}", "name": e["name"],
                             "message": f"{e['name']}: a reason you gave for owning it no longer "
-                                       f"holds. {c['text']}"})
+                                       f"holds. {c['text']}",
+                            "short": "a reason you gave for owning it no longer holds: "
+                                     f"{c['text'].rstrip('.')}"})
         if e["review_due"]:
             what = f" Watch for: {e['in_words']}" if e["in_words"] else ""
             out.append({"level": "watch", "rule": "thesis_review", "name": e["name"],
                         "message": f"{e['name']}: time to re-read why you own it. You wrote: "
-                                   f"{e['why']}{what}"})
+                                   f"{e['why']}{what}",
+                        "short": "time to re-read why you own it, under Decisions"})
     return out
 
 
