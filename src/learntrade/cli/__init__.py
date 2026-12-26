@@ -1,1 +1,1 @@
-"""learntrade.cli"""
+"""The terminal commands."""

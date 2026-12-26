@@ -1,2 +1,0 @@
-# Ablation study configs live here.
-# Run with: uv run learntrade research ablation --config <file>.toml

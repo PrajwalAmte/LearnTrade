@@ -14,11 +14,10 @@ from __future__ import annotations
 
 import html
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 
-UTC = timezone.utc
 _SP500_URL = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
 
 SUPPORTED = {

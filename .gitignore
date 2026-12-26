@@ -14,13 +14,8 @@ dist/
 build/
 .eggs/
 
-# ── Research artefacts (large; commit selectively) ───────────────────────────
+# ── Test reports from `evaluate` and `sweep` ─────────────────────────────────
 research/reports/
-research/model_comparison/*.html
-*.parquet
-
-# ── Notebooks ────────────────────────────────────────────────────────────────
-.ipynb_checkpoints/
 
 # ── macOS ────────────────────────────────────────────────────────────────────
 .DS_Store
@@ -31,16 +26,11 @@ research/model_comparison/*.html
 .idea/
 *.swp
 
-# ── Type checking ────────────────────────────────────────────────────────────
+# ── Tool caches ──────────────────────────────────────────────────────────────
 .mypy_cache/
 .ruff_cache/
-
-# ── Coverage ─────────────────────────────────────────────────────────────────
-.coverage
-htmlcov/
-
-# ── Test cache ────────────────────────────────────────────────────────────────
 .pytest_cache/
+.coverage
 
 # ── DuckDB sidecar files (WAL/SHM created during writes) ────────────────────
 *.duckdb-wal

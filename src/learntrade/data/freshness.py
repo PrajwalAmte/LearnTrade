@@ -10,8 +10,11 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from datetime import date, timedelta
-from typing import Any
+from datetime import UTC, date, datetime, timedelta
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from learntrade.data.store import PITStore
 
 STALE_AFTER = 2          # weekdays of missing closes; one alone is often just a market holiday
 STRAGGLER_AFTER = 3      # weekdays behind the other prices
@@ -53,3 +56,13 @@ def stamp(newest: Mapping[str, date]) -> str:
     """Changes whenever any member of the group gets a newer price, or the group itself changes."""
     rows = json.dumps(sorted((k, d.isoformat()) for k, d in newest.items()))
     return hashlib.sha256(rows.encode()).hexdigest()[:16]
+
+
+def list_dates(store: PITStore, mic: str) -> dict[str, Any] | None:
+    """The day a market's stock list is priced on. Prices fetched for the portfolio or for a single
+    stock do not count: they say nothing about how old the rest of the list is."""
+    now = datetime.now(tz=UTC)
+    newest = store.newest_bars(store.get_universe(mic, now))
+    if not newest and (last := store.last_bar_time(mic)):       # prices without a list
+        newest = {mic: last.date()}
+    return price_dates(newest, now.date())

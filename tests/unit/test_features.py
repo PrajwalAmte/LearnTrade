@@ -1,20 +1,16 @@
-"""
-Feature engine tests — price/volume features and cross-sectional transforms.
-"""
+"""The price and volume indicators, one by one."""
 
 from __future__ import annotations
 
 import math
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import numpy as np
 import polars as pl
-import pytest
 
-from learntrade.features.cross_sectional import cross_sectional_rank, cross_sectional_zscore
-from learntrade.features.price_volume import compute_price_volume_features, feature_names
+from learntrade.features.price_volume import PRICE_FEATURES, add_cross_sectional, price_volume_features
 
-UTC = timezone.utc
+UTC = UTC
 
 
 def _make_bars(n_instruments: int = 3, n_days: int = 100) -> pl.DataFrame:
@@ -42,17 +38,13 @@ def _make_bars(n_instruments: int = 3, n_days: int = 100) -> pl.DataFrame:
     return pl.DataFrame(rows)
 
 
-def test_feature_names_matches_output():
-    expected = feature_names()
-    bars = _make_bars()
-    featured = compute_price_volume_features(bars)
-    for name in expected:
-        assert name in featured.columns, f"Missing feature column: {name}"
+def test_every_indicator_is_calculated():
+    assert set(PRICE_FEATURES) <= set(price_volume_features(_make_bars()).columns)
 
 
 def test_return_features_are_finite():
     bars = _make_bars(n_instruments=2, n_days=80)
-    featured = compute_price_volume_features(bars, return_windows=[1, 5, 20])
+    featured = price_volume_features(bars)
     # Drop the first few rows (NaN from shift) and check the rest
     tail = featured.tail(50)
     assert tail["ret_1d"].drop_nulls().is_finite().all()
@@ -61,14 +53,14 @@ def test_return_features_are_finite():
 
 def test_ewma_vol_is_non_negative():
     bars = _make_bars(n_instruments=2, n_days=80)
-    featured = compute_price_volume_features(bars)
+    featured = price_volume_features(bars)
     vol_col = featured["ewma_vol_20d"].drop_nulls()
     assert (vol_col >= 0).all()
 
 
 def test_volume_surprise_centred_near_zero():
     bars = _make_bars(n_instruments=1, n_days=100)
-    featured = compute_price_volume_features(bars)
+    featured = price_volume_features(bars)
     # With roughly constant volume, vol_surprise should be near zero on average
     surprise = featured["vol_surprise_20d"].drop_nulls().to_numpy()
     assert abs(float(np.mean(surprise))) < 1.0
@@ -76,26 +68,16 @@ def test_volume_surprise_centred_near_zero():
 
 def test_52w_high_ratio_in_zero_one():
     bars = _make_bars(n_instruments=2, n_days=100)
-    featured = compute_price_volume_features(bars)
+    featured = price_volume_features(bars)
     ratio = featured["high_52w_ratio"].drop_nulls()
     assert (ratio > 0).all()
     assert (ratio <= 1.001).all()  # slight tolerance for float precision
 
 
-def test_cross_sectional_rank_in_zero_one():
-    bars = _make_bars(n_instruments=5, n_days=30)
-    featured = compute_price_volume_features(bars, return_windows=[1, 5, 20])
-    ranked = cross_sectional_rank(featured, ["ret_1d", "ret_5d"])
-    for col in ["ret_1d_rank", "ret_5d_rank"]:
-        vals = ranked[col].drop_nulls()
-        assert (vals >= 0).all()
-        assert (vals <= 1.001).all()
-
-
 def test_cross_sectional_zscore_centred():
     bars = _make_bars(n_instruments=10, n_days=30)
-    featured = compute_price_volume_features(bars, return_windows=[1])
-    zscored = cross_sectional_zscore(featured, ["ret_1d"])
+    featured = price_volume_features(bars)
+    zscored = add_cross_sectional(featured, ["ret_1d"], "event_time")
     # Mean of z-scores within each date should be ~0
     daily_means = (
         zscored.drop_nulls(subset=["ret_1d_cs"])
@@ -108,7 +90,7 @@ def test_cross_sectional_zscore_centred():
 def test_no_lookahead_in_shift_features():
     """Verify that shift(w) over groups doesn't use future values."""
     bars = _make_bars(n_instruments=1, n_days=30)
-    featured = compute_price_volume_features(bars, return_windows=[5])
+    featured = price_volume_features(bars)
     # Row i should not contain information from rows i+1 to i+5
     # We verify by checking that ret_5d at day t uses the close from day t-5
     sym = featured.filter(pl.col("instrument_id") == "XNYS:SYM00").sort("event_time")

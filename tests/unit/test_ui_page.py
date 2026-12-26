@@ -56,9 +56,10 @@ def test_untrusted_text_is_never_put_into_the_page_as_html():
 
 def test_page_is_served_and_rank_rows_carry_company_names(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
+
     from learntrade.api.app import create_app
     from learntrade.core import config as cfgmod
-    from learntrade.data.store.pit import PITStore
+    from learntrade.data.store import PITStore
     from learntrade.setup.demo import generate_demo_data
 
     monkeypatch.setenv("LEARNTRADE_DATA_DIR", str(tmp_path))

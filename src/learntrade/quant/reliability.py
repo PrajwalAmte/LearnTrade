@@ -8,8 +8,15 @@ only the framing is constructive.
 
 from __future__ import annotations
 
+import json
 from datetime import date
+from pathlib import Path
 from typing import Any
+
+from learntrade.data.freshness import list_dates
+from learntrade.data.store import PITStore
+from learntrade.quant import model_files
+from learntrade.quant.models import get_model
 
 MIN_UNIVERSE = 20
 MIN_MEANINGFUL_IC = 0.01   # below this the average ranking skill is indistinguishable from none
@@ -108,11 +115,8 @@ def assess_reliability(report: dict[str, Any], last_bar: str | None = None,
 
     stale_days = None
     if last_bar:
-        try:
-            stale_days = (today - date.fromisoformat(last_bar[:10])).days
-        except ValueError:
-            pass
-        if stale_days is not None and stale_days > 7:
+        stale_days = (today - date.fromisoformat(last_bar[:10])).days
+        if stale_days > 7:
             reasons.append(f"Prices are {stale_days} days old. Tap Update data.")
 
     facts = {
@@ -135,3 +139,17 @@ def assess_reliability(report: dict[str, Any], last_bar: str | None = None,
         "price_data_age_days": stale_days,
     }
     return {"level": level, "headline": headline, "reasons": reasons, "facts": facts}
+
+
+def model_reliability(store: PITStore, data_dir: Path, market: str, horizon: str, model: str,
+                      trained: bool = True) -> dict[str, Any]:
+    """The verdict on one market's model, from the report its training saved."""
+    if not trained:
+        return {"level": "none", "reasons": [], "facts": {},
+                "headline": "No trained model yet: these are rough guesses from recent price momentum only."}
+    report = model_files.paths(Path(data_dir) / "models", market, horizon, get_model(model).id).report
+    if not report.exists():
+        return {"level": "unknown", "facts": {},
+                "headline": "This model has no test report yet, so how reliable it is can't be shown.",
+                "reasons": ["Tap Update data to re-train it and measure it."]}
+    return assess_reliability(json.loads(report.read_text()), (list_dates(store, market) or {}).get("date"))

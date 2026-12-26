@@ -2,21 +2,21 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import polars as pl
+import pytest
 
 from learntrade.core.types import InstrumentId, Observation
-from learntrade.data.providers.yahoo import FUNDAMENTAL_LAG_DAYS, parse_fundamentals
-from learntrade.data.store.pit import PITStore
-from learntrade.features.fundamentals import FUNDAMENTAL_FEATURES, attach_fundamentals
+from learntrade.data.providers.sec_edgar import parse_company_facts
+from learntrade.data.providers.yahoo import FUNDAMENTAL_LAG_DAYS, parse_fundamentals, parse_splits
+from learntrade.data.store import PITStore
+from learntrade.features.fundamentals import FUNDAMENTAL_FEATURES, attach_fundamentals, statement_ratios
 from learntrade.features.price_volume import (
-    FEATURE_SET_VERSION, FEATURE_SET_VERSION_FUND, PriceVolumeFeatureSet, default_feature_set,
+    default_feature_set,
 )
 from learntrade.setup.demo import generate_demo_data
-
-UTC = timezone.utc
 
 
 def _series(name, vals):
@@ -80,6 +80,7 @@ def test_features_use_only_the_latest_public_statement_and_todays_price():
     assert abs(out["book_to_price"][1] - (500 / 10) / 100.0) < 1e-9
     assert out["rev_growth"][1] is None and abs(out["rev_growth"][2] - 0.2) < 1e-9
     assert abs(out["roe"][2] - 130 / 600) < 1e-9
+    assert out["log_market_value"][2] == pytest.approx(np.log(10 * 130.0))        # shares x price
     assert set(FUNDAMENTAL_FEATURES) <= set(out.columns)
 
 
@@ -92,7 +93,7 @@ def _add_fundamentals(store, ids):
             end = now - timedelta(days=365 * yrs_ago + 120)
             obs.append(Observation(
                 instrument_id=iid, source_id="yahoo", kind="fundamental", event_time=end,
-                available_at=end + timedelta(days=90), source_version="annual", pit_level="partial",
+                available_at=end + timedelta(days=90), source_version="annual",
                 payload={"period": "annual", "revenue": 1000.0 + rng.normal(0, 50),
                          "gross_profit": 400.0, "net_income": 100.0 + rng.normal(0, 20),
                          "eps": 5.0 + rng.normal(0, 1), "equity": 500.0, "shares": 20.0,
@@ -104,33 +105,23 @@ def test_feature_set_includes_fundamentals_only_when_stored(tmp_path):
     with PITStore(tmp_path) as store:
         generate_demo_data(store, mic="XNYS", n_days=300, seed=5)
         ids = store.get_universe("XNYS", datetime.now(tz=UTC))
-        plain = default_feature_set(store)
-        assert plain.id == FEATURE_SET_VERSION and not plain.fundamentals
+        plain = default_feature_set(store, "XNYS")
+        assert plain.id == "price_volume_v2_cs" and not plain.fundamentals
+        assert not any(c.startswith("earnings") for c in plain.columns)
         _add_fundamentals(store, ids)
-        fs = default_feature_set(store)
-        assert fs.fundamentals and fs.id == FEATURE_SET_VERSION_FUND and "fundamentals" in fs.requires
-        assert "earnings_yield_cs" in fs.feature_names
+        fs = default_feature_set(store, "XNYS")
+        assert fs.fundamentals and fs.id == "price_fund_v4_cs" and "earnings_yield_cs" in fs.columns
+        assert not default_feature_set(store, "XNSE").fundamentals          # another market's are its own
         now = datetime.now(tz=UTC)
-        hist = fs.compute_history(ids, now - timedelta(days=150), now, store)
-        latest = fs.compute(ids, now, store)
-    assert set(fs.feature_names) <= set(hist.columns) and set(fs.feature_names) <= set(latest.columns)
+        hist = fs.history(ids, now - timedelta(days=150), now, store)
+        latest = fs.latest(ids, now, store)
+    assert set(fs.columns) <= set(hist.columns) and set(fs.columns) <= set(latest.columns)
     assert hist["earnings_yield_cs"].null_count() == 0           # missing is neutral, never null
     assert latest["earnings_yield"].null_count() == 0
     assert abs(latest["earnings_yield_cs"].mean()) < 1e-6
 
 
-def test_old_price_only_feature_set_is_unchanged(tmp_path):
-    with PITStore(tmp_path) as store:
-        generate_demo_data(store, mic="XNYS", n_days=300, seed=5)
-        fs = PriceVolumeFeatureSet()
-    assert fs.id == FEATURE_SET_VERSION and not any(n.startswith("earnings") for n in fs.feature_names)
-
-
 # ── SEC EDGAR company facts and split handling ───────────────────────────────
-
-from learntrade.data.providers.sec_edgar import parse_company_facts
-from learntrade.data.providers.yahoo import parse_splits
-from learntrade.features.fundamentals import statement_ratios
 
 
 def _fact(end, val, filed, start=None, form="10-K"):
@@ -168,7 +159,7 @@ def test_sec_facts_use_true_filing_dates_and_first_reported_values():
     fy23 = annual["2023-12-31"]
     assert fy23.available_at == datetime(2024, 2, 21, tzinfo=UTC)         # filed 2024-02-20 + 1 day
     assert fy23.payload["revenue"] == 900.0 and fy23.payload["eps"] == 4.5 and fy23.payload["shares"] == 20.0
-    assert fy23.pit_level == "full" and fy23.source_id == "sec_edgar"
+    assert fy23.source_id == "sec_edgar"
     assert annual["2024-12-31"].payload["revenue"] == 1100.0                # picked up via the newer tag
     assert annual["2024-12-31"].available_at == datetime(2025, 2, 19, tzinfo=UTC)
     assert not [o for o in obs if o.source_version == "quarterly"]          # too few numbers

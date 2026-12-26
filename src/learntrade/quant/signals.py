@@ -108,7 +108,6 @@ def _horizon_call(h: str, hz: dict[str, Any], trend: str, price: float,
     reasons = [f"{hz['state_text']}: price {_money(price)}, buy zone {_money(hz['buy'][0])} to "
                f"{_money(hz['buy'][1])}, sell zone {_money(hz['sell'][0])} to {_money(hz['sell'][1])}."]
     factors = (profile or {}).get("factors") or {}
-    pct = lambda k: (factors.get(k) or {}).get("percentile")
 
     if state == "buy_zone_downtrend":
         reasons.append("The trend is not up, so the buy rule does not apply.")
@@ -117,15 +116,17 @@ def _horizon_call(h: str, hz: dict[str, Any], trend: str, price: float,
                        "apply.")
         rule_action = None
     if h == "long":
-        q, v = pct("quality"), pct("value")
+        q, v = ((factors.get(k) or {}).get("percentile") for k in ("quality", "value"))
         if q is not None and q < 30 and rule_action in ("Buy", "Add"):
             reasons.append(f"Business quality is weak against the market (percentile {q}), so the buy "
                            "rule does not apply.")
             rule_action = None
         elif rule_action in ("Buy", "Add") and v is not None and v >= 70:
-            reasons.append(f"It is also cheap against the market for its earnings and assets (percentile {v}).")
+            reasons.append("It is also cheap against the market for its earnings and assets "
+                           f"(percentile {v}).")
         if v is not None and v <= 25 and state in ("between", "in_sell_zone", "above_sell_zone"):
-            reasons.append(f"It is expensive against the market for its earnings and assets (percentile {v}).")
+            reasons.append("It is expensive against the market for its earnings and assets "
+                           f"(percentile {v}).")
     if held:
         w, pnl = position.get("weight"), position.get("pnl_pct")
         if w is not None and w > OVERWEIGHT:
@@ -141,7 +142,8 @@ def _horizon_call(h: str, hz: dict[str, Any], trend: str, price: float,
         n, buy = consensus["analysts"], consensus["buy"]
         text = f"Analysts: {buy} of {n} rate it buy"
         if consensus.get("target_mean") and consensus.get("upside") is not None:
-            text += f"; average target {_money(consensus['target_mean'])} ({consensus['upside']:+.0%} from today)"
+            text += (f"; average target {_money(consensus['target_mean'])} "
+                     f"({consensus['upside']:+.0%} from today)")
         reasons.append(text + ".")
         if rule_action in ("Buy", "Add") and buy / n < 0.35:
             reasons.append("Most analysts are not positive, which is worth weighing against the zone.")
@@ -172,8 +174,13 @@ def _overall(calls: dict[str, dict[str, Any]]) -> dict[str, Any]:
     time frame), else where the price sits in the longest time frame that has enough history.
     """
     longest_first = [calls[h] for h in reversed(HORIZONS) if h in calls]
-    name = lambda c: c["label"].split(" (")[0]
-    low = lambda text: text[0].lower() + text[1:]
+
+    def name(c: dict[str, Any]) -> str:
+        return c["label"].split(" (")[0]
+
+    def low(text: str) -> str:
+        return text[0].lower() + text[1:]
+
     main = longest_first[0]
     proven = [c for c in longest_first if c["action"]]
     if proven:

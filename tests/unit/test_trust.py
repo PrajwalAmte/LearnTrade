@@ -2,19 +2,23 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pytest
 
 from learntrade.core.types import InstrumentId, Observation
 from learntrade.data.providers.yahoo import YahooProvider
-from learntrade.data.store.pit import PITStore
+from learntrade.data.store import PITStore
 from learntrade.quant.trust import (
-    familiarity, gate_forecast, is_company, non_company_note, price_summary,
+    gate_forecast,
+    is_company,
+    non_company_note,
+    price_summary,
+    why_unfamiliar,
 )
 
-UTC = timezone.utc
+UTC = UTC
 
 
 @pytest.mark.parametrize("level", ["no_evidence", "none", "unknown", None])
@@ -58,7 +62,8 @@ def test_yahoo_reports_asset_type_and_store_returns_it(tmp_path, monkeypatch):
     assert sum(o.kind == "bar" for o in obs) == 1
     with PITStore(tmp_path) as store:
         store.ingest(obs)
-        assert store.instrument_types(["XNSE:GOLDBEES", "XNSE:TCS"]) == {"XNSE:GOLDBEES": "ETF"}
+        assert store.instrument_meta(["XNSE:GOLDBEES", "XNSE:TCS"]) == {
+            "XNSE:GOLDBEES": {"type": "ETF", "name": "Nippon India ETF Gold BeES"}}
 
 
 def test_price_summary_measures_drawdown_and_returns():
@@ -99,11 +104,10 @@ def test_much_smaller_or_wilder_stock_is_unfamiliar(tmp_path):
     now = datetime.now(tz=UTC)
     with PITStore(tmp_path) as store:
         store.ingest(obs)
-        tiny = familiarity(store, "XNSE:TINY", members, now)
-        peer = familiarity(store, "XNSE:PEER", members, now)
-    assert not tiny["familiar"] and len(tiny["reasons"]) == 2
-    assert "smaller" in tiny["reasons"][0] and "moves much more" in tiny["reasons"][1]
-    assert peer["familiar"] and peer["reasons"] == []
+        tiny = why_unfamiliar(store, "XNSE:TINY", members, now)
+        peer = why_unfamiliar(store, "XNSE:PEER", members, now)
+    assert len(tiny) == 2 and "smaller" in tiny[0] and "moves much more" in tiny[1]
+    assert peer == []
 
 
 def test_no_forecast_claims_certainty():

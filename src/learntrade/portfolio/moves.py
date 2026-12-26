@@ -12,15 +12,17 @@ from __future__ import annotations
 import logging
 import math
 import re
-from datetime import timedelta
+from datetime import date, timedelta
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 from learntrade.core.types import InstrumentId
 from learntrade.data.freshness import day_text
+from learntrade.data.store import PITStore
 from learntrade.portfolio import thesis
-from learntrade.portfolio.state import NIFTY50, State, attach
+from learntrade.portfolio.state import NIFTY50, Series, State, attach
 
 logger = logging.getLogger(__name__)
 MIN_DAYS = 60
@@ -38,27 +40,20 @@ def _other_company(title: str, name: str | None) -> bool:
     return bool(full) and all(set(f.lower().split()) - known for f in full)
 
 
-def _headlines(data_dir: Any, state: State, iid: str, days: int,
+def _headlines(data_dir: Path, state: State, iid: str, days: int,
                download: bool) -> list[dict[str, str]]:
     """Headlines that name the company, newest first: stored ones, plus fresh ones if allowed."""
     from learntrade.data.analyst import is_about
-    from learntrade.data.corpus.news import recent_headlines
-    from learntrade.data.corpus.store import CorpusStore
+    from learntrade.data.news import recent_headlines
 
     name, symbol = state.info[iid].get("name"), iid.split(":", 1)[1]
     found: dict[str, str] = {}
-    path = data_dir / "corpus.duckdb"
-    if path.exists():
-        try:
-            corpus = CorpusStore(path)
-            try:
-                for line in recent_headlines(corpus, iid, state.now, days=days, limit=60):
-                    day, _, title = line.partition(": ")
-                    found.setdefault(title, day)
-            finally:
-                corpus.close()
-        except Exception as exc:
-            logger.warning("Stored headlines could not be read: %s", exc)
+    try:
+        for line in recent_headlines(data_dir, iid, state.now, days=days, limit=60):
+            day, _, title = line.partition(": ")
+            found.setdefault(title, day)
+    except Exception as exc:
+        logger.warning("Stored headlines could not be read: %s", exc)
     if download:
         from learntrade.data.providers.base import FetchRequest
         from learntrade.data.providers.news import GoogleNewsProvider
@@ -76,7 +71,7 @@ def _headlines(data_dir: Any, state: State, iid: str, days: int,
     return sorted(about, key=lambda h: h["date"], reverse=True)[:12]
 
 
-def _bars(store: Any, state: State, iid: str) -> dict[Any, tuple[float, float]]:
+def _bars(store: PITStore, state: State, iid: str) -> dict[Any, tuple[float, float]]:
     bars = store.query_bars([InstrumentId(iid)], as_of=state.now,
                             since=state.now - timedelta(days=500))
     out = {}
@@ -91,7 +86,40 @@ def _bars(store: Any, state: State, iid: str) -> dict[Any, tuple[float, float]]:
     return out
 
 
-def explain_move(store: Any, data_dir: Any, state: State, symbol: str, days: int = 30,
+def _against_market(axis: list[date], at: int, daily: np.ndarray, move: float,
+                    index: Series) -> tuple[dict[str, Any], np.ndarray, list[str]]:
+    """The part of the move that the whole market explains, the stock's own daily moves without it, and
+    both in words."""
+    level = np.array([index.at(d) for d in axis], dtype=float)
+    market = level[1:] / level[:-1] - 1
+    # How strongly it follows the market, learnt before the days being explained.
+    x, y = market[:at][-250:], daily[:at][-250:]
+    learnt = len(x) >= MIN_DAYS and x.std() > 0
+    beta = float(np.cov(x, y)[0, 1] / x.var(ddof=1)) if learnt else 1.0
+    own = daily - beta * market
+    market_move = float(level[-1] / level[at] - 1)
+    explained = beta * market_move
+    rest, n = move - explained, len(axis) - 1 - at
+    usual = float(own[:at][-250:].std(ddof=1) * math.sqrt(n)) if at >= MIN_DAYS and n else None
+    size = None
+    if usual:
+        size = ("unusual for it" if abs(rest) > 2 * usual else
+                "larger than usual for it" if abs(rest) > usual else "within its normal wobble")
+    facts = [f"The Nifty 50 moved {market_move:+.1%}. Going by how closely this stock usually follows the "
+             f"market, that explains about {explained:+.1%}. The other {rest:+.1%} is its own."]
+    if usual:
+        facts.append(f"Over a stretch this long its own part usually lands within ±{usual:.1%}, so this "
+                     f"is {size}.")
+    if not learnt:
+        facts.append("There is too little history to know how it follows the market, so it was assumed to "
+                     "move one for one.")
+    return {
+        "nifty50_move": round(market_move, 4), "moves_when_nifty_moves_1_percent": f"{beta:.2f}%",
+        "explained_by_market": round(explained, 4), "its_own_part": round(rest, 4),
+        "usual_own_wobble": round(usual, 4) if usual else None, "size": size}, own, facts
+
+
+def explain_move(store: PITStore, data_dir: Path, state: State, symbol: str, days: int = 30,
                  download: bool = False) -> dict[str, Any]:
     """The last ``days`` calendar days of one stock, taken apart."""
     iid = attach(store, data_dir, state, symbol, download)
@@ -125,36 +153,8 @@ def explain_move(store: Any, data_dir: Any, state: State, symbol: str, days: int
              f"{day_text(end)}."]
     own = daily
     if index:
-        level = np.array([index.at(d) for d in axis], dtype=float)
-        market = level[1:] / level[:-1] - 1
-        # How strongly it follows the market, learnt before the days being explained.
-        x, y = market[:at][-250:], daily[:at][-250:]
-        learnt = len(x) >= MIN_DAYS and x.std() > 0
-        beta = float(np.cov(x, y)[0, 1] / x.var(ddof=1)) if learnt else 1.0
-        own = daily - beta * market
-        market_move = float(level[-1] / level[at] - 1)
-        explained = beta * market_move
-        rest = move - explained
-        n = len(axis) - 1 - at
-        usual = float(own[:at][-250:].std(ddof=1) * math.sqrt(n)) if at >= MIN_DAYS and n else None
-        size = None
-        if usual:
-            size = ("unusual for it" if abs(rest) > 2 * usual else
-                    "larger than usual for it" if abs(rest) > usual else
-                    "within its normal wobble")
-        out["market"] = {
-            "nifty50_move": round(market_move, 4), "moves_when_nifty_moves_1_percent": f"{beta:.2f}%",
-            "explained_by_market": round(explained, 4), "its_own_part": round(rest, 4),
-            "usual_own_wobble": round(usual, 4) if usual else None, "size": size}
-        facts.append(f"The Nifty 50 moved {market_move:+.1%}. Going by how closely this stock "
-                     f"usually follows the market, that explains about {explained:+.1%}. The "
-                     f"other {rest:+.1%} is its own.")
-        if usual:
-            facts.append(f"Over a stretch this long its own part usually lands within "
-                         f"±{usual:.1%}, so this is {size}.")
-        if not learnt:
-            facts.append("There is too little history to know how it follows the market, so it "
-                         "was assumed to move one for one.")
+        out["market"], own, said = _against_market(axis, at, daily, move, index)
+        facts += said
 
     sector = meta.get("sector")
     peers = {r["id"]: r["name"] for r in state.rows() if sector and r.get("sector") == sector

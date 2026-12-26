@@ -16,11 +16,13 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 from learntrade.data.freshness import day_text
+from learntrade.data.store import PITStore
 from learntrade.portfolio import thesis
 from learntrade.portfolio.advisor import checks, trade_cost
 from learntrade.portfolio.journal import find_instrument
@@ -253,7 +255,7 @@ def _size_words(effect: float) -> str:
     return "big enough to notice" if effect < LARGE else "large for your portfolio"
 
 
-def check_buy(store: Any, data_dir: Any, state: State, symbol: str, amount: float,
+def check_buy(store: PITStore, data_dir: Path, state: State, symbol: str, amount: float,
               download: bool = False) -> dict[str, Any]:
     """What putting ``amount`` rupees of new money into ``symbol`` does to the whole portfolio."""
     if not amount or amount <= 0:
@@ -355,7 +357,7 @@ def _tax_range(state: State, iid: str, quantity: float, price: float, average: f
     return {"gain": round(gain, 2), "if_held_under_a_year": short, "if_held_longer": long}
 
 
-def check_sell(store: Any, data_dir: Any, state: State, symbol: str,
+def check_sell(store: PITStore, data_dir: Path, state: State, symbol: str,
                quantity: float | None = None) -> dict[str, Any]:
     """What selling ``quantity`` (default: all of it) costs and changes."""
     iid = find_instrument(symbol, state.holdings)

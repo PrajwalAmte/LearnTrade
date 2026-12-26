@@ -23,11 +23,11 @@ MIN_DAYS = 14          # younger than this is not scored
 FEW = 20
 
 
-def _path(data_dir: Any) -> Path:
+def _path(data_dir: Path) -> Path:
     return Path(data_dir) / "portfolio" / "decisions.json"
 
 
-def load(data_dir: Any) -> list[dict[str, Any]]:
+def load(data_dir: Path) -> list[dict[str, Any]]:
     p = _path(data_dir)
     return json.loads(p.read_text()) if p.exists() else []
 
@@ -51,7 +51,7 @@ def find_instrument(symbol: str, holdings: list[Any]) -> str:
     raise ValueError(f"No holding matches '{text}'.")
 
 
-def add(data_dir: Any, state: State, symbol: str, action: str, reason: str,
+def add(data_dir: Path, state: State, symbol: str, action: str, reason: str,
         price: float | None = None, target: float | None = None, stop: float | None = None,
         horizon_days: int = 90, day: date | None = None) -> dict[str, Any]:
     action = action.strip().lower()
@@ -80,7 +80,7 @@ def add(data_dir: Any, state: State, symbol: str, action: str, reason: str,
     return entry
 
 
-def review(data_dir: Any, state: State) -> dict[str, Any]:
+def review(data_dir: Path, state: State) -> dict[str, Any]:
     today = state.now.date()
     index = state.prices.get(NIFTY50)
     rows, tally = [], {}
@@ -124,7 +124,7 @@ def review(data_dir: Any, state: State) -> dict[str, Any]:
     return {"decisions": rows, "by_action": by_action, "note": note}
 
 
-def unlogged(data_dir: Any, state: State, days: int = 30) -> list[dict[str, Any]]:
+def unlogged(data_dir: Path, state: State, days: int = 30) -> list[dict[str, Any]]:
     """Recent trades with no journal entry for the same instrument within five days."""
     entries = load(data_dir)
     cutoff = state.now.date() - timedelta(days=days)

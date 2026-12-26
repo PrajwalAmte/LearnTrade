@@ -1,46 +1,20 @@
-"""Evaluation honesty: overlap-corrected stats, holdout purge, reliability verdict, trading cadence."""
+"""Honest evaluation: overlapping forecasts, a final test nobody touched, and a plain verdict."""
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import polars as pl
+import pytest
 
-from learntrade.backtest.engine import BacktestConfig, EventDrivenBacktest, VectorisedBacktest
-from learntrade.markets.loader import get_pack
 from learntrade.quant.reliability import assess_reliability
-from learntrade.quant.validation.metrics import ic_tstat, ic_tstat_overlap
-from tests.unit.test_reconciliation import _make_test_data
-
-UTC = timezone.utc
+from learntrade.quant.validation import t_stat
 
 
-def test_overlap_adjusted_tstat_is_smaller_by_sqrt_horizon():
-    rng = np.random.default_rng(0)
-    ic = rng.normal(0.05, 0.2, 400)
-    naive, adj = ic_tstat(ic), ic_tstat_overlap(ic, 20)
-    assert adj < naive
-    assert abs(adj - naive / np.sqrt(20)) < 1e-9
-
-
-def test_trading_only_on_horizon_cuts_turnover_and_cost():
-    bars, signals = _make_test_data(n_instruments=10, n_days=120)
-    pack = get_pack("XNYS")
-    daily = VectorisedBacktest().run(signals, bars, pack, BacktestConfig(top_n=5, rebalance_every=1))
-    monthly = VectorisedBacktest().run(signals, bars, pack, BacktestConfig(top_n=5, rebalance_every=20))
-    assert monthly.turnover.sum() < 0.5 * daily.turnover.sum()
-    assert monthly.cost_bps.sum() < 0.5 * daily.cost_bps.sum()
-    ed_daily = EventDrivenBacktest().run(signals, bars, pack, BacktestConfig(top_n=5, rebalance_every=1))
-    ed_month = EventDrivenBacktest().run(signals, bars, pack, BacktestConfig(top_n=5, rebalance_every=20))
-    assert len(ed_month.daily_returns) == len(ed_daily.daily_returns)
-
-
-def test_vectorised_costs_use_full_market_pack_model():
-    """Zero-cost vs real pack: the real pack must charge something beyond nothing."""
-    bars, signals = _make_test_data(n_instruments=10, n_days=60)
-    res = VectorisedBacktest().run(signals, bars, get_pack("XNSE"), BacktestConfig(top_n=5))
-    assert res.cost_bps.sum() > 0
+def test_days_that_share_a_forecast_window_count_as_one():
+    daily = np.random.default_rng(0).normal(0.05, 0.2, 400)
+    assert t_stat(daily, 20) == pytest.approx(t_stat(daily) / np.sqrt(20))
 
 
 def _report(**kw):
@@ -96,7 +70,7 @@ def test_reliability_flags_small_raw_and_stale():
 
 
 def test_holdout_split_purges_forward_window(tmp_path):
-    from learntrade.data.store.pit import PITStore
+    from learntrade.data.store import PITStore
     from learntrade.quant.trainer import QuantTrainer
 
     t = QuantTrainer(PITStore(tmp_path), "swing_20d", holdout_days=50, min_train_bars=50)

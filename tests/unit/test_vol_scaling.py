@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import numpy as np
 import polars as pl
 
 from learntrade.core.types import InstrumentId
-from learntrade.quant.models.ridge import RidgeReturnModel
+from learntrade.quant.models import RidgeReturnModel
 
 
 def test_riskier_stock_gets_wider_range():
@@ -20,7 +20,7 @@ def test_riskier_stock_gets_wider_range():
     m.fit(X, y)
     Xp = pl.DataFrame({"ret_20d": [0.0, 0.0], "ewma_vol_20d": [0.15, 0.45]})
     ids = [InstrumentId("XNYS:CALM"), InstrumentId("XNYS:WILD")]
-    calm, wild = m.predict_distribution(Xp, ids, datetime.now(tz=timezone.utc))
+    calm, wild = m.predict_distribution(Xp, ids, datetime.now(tz=UTC))
     assert wild.volatility > 2 * calm.volatility
     assert (wild.quantiles.q95 - wild.quantiles.q05) > (calm.quantiles.q95 - calm.quantiles.q05)
 
@@ -33,5 +33,5 @@ def test_missing_vol_feature_falls_back_to_global():
     m.fit(X, y)
     a, b = m.predict_distribution(
         pl.DataFrame({"ret_20d": [0.0, 0.01]}),
-        [InstrumentId("XNYS:A"), InstrumentId("XNYS:B")], datetime.now(tz=timezone.utc))
+        [InstrumentId("XNYS:A"), InstrumentId("XNYS:B")], datetime.now(tz=UTC))
     assert a.volatility == b.volatility

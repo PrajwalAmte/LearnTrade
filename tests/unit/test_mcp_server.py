@@ -10,7 +10,8 @@ from pathlib import Path
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from learntrade.data.store.pit import PITStore
+from learntrade.data.store import PITStore
+from learntrade.mcp_server import brief_portfolio
 from learntrade.setup.demo import generate_demo_data
 
 
@@ -23,12 +24,11 @@ def _call_all(data_dir: Path, calls: list[tuple[str, dict]], *options: str):
 
     async def run():
         out = {}
-        async with stdio_client(params) as (r, w):
-            async with ClientSession(r, w) as s:
-                await s.initialize()
-                tools = (await s.list_tools()).tools
-                out["tools"] = {t.name: t for t in tools}
-                out["results"] = [await s.call_tool(n, a) for n, a in calls]
+        async with stdio_client(params) as (r, w), ClientSession(r, w) as s:
+            await s.initialize()
+            tools = (await s.list_tools()).tools
+            out["tools"] = {t.name: t for t in tools}
+            out["results"] = [await s.call_tool(n, a) for n, a in calls]
         return out
 
     return asyncio.run(asyncio.wait_for(run(), 120))
@@ -42,6 +42,7 @@ def test_tools_work_over_stdio_and_errors_are_readable(tmp_path):
         ("rank", {"market": "XNYS", "top": 3}),
         ("stock", {"symbol": "NOPE", "market": "XNYS"}),
         ("rank", {"market": "ZZZZ"}),
+        ("rank", {"market": "XNYS", "horizon": "swing_60d"}),
     ])
     tools = out["tools"]
     assert set(tools) == {"status", "rank", "stock", "reliability", "evaluate", "portfolio",
@@ -58,13 +59,14 @@ def test_tools_work_over_stdio_and_errors_are_readable(tmp_path):
     assert tools["sync_portfolio"].annotations.read_only_hint is False      # saves the holdings
     assert tools["sync_portfolio"].annotations.destructive_hint is False    # old one kept as snapshot
 
-    status, rank, outside, bad = out["results"]
+    status, rank, outside, bad, no_such_horizon = out["results"]
     st = json.loads(status.content[0].text)
     assert st["markets"][0]["mic"] == "XNYS" and st["markets"][0]["demo"] is True
     rk = json.loads(rank.content[0].text)
     assert len(rk["strongest"]) == 3 and "reliability" in rk and rk["stocks"] > 3
     assert outside.is_error and "download=True" in outside.content[0].text   # nothing fetched silently
     assert bad.is_error and "No ranking for ZZZZ" in bad.content[0].text
+    assert no_such_horizon.is_error and "positional_60d" in no_such_horizon.content[0].text
 
 
 def test_ask_only_leaves_out_everything_that_changes_the_portfolio(tmp_path):
@@ -84,28 +86,8 @@ def test_ask_only_leaves_out_everything_that_changes_the_portfolio(tmp_path):
     assert refused.is_error and not (tmp_path / "portfolio" / "theses.json").exists()
 
 
-def test_data_dir_environment_variable_is_honoured(monkeypatch, tmp_path):
-    from learntrade.core.config import load_config
-    monkeypatch.setenv("LEARNTRADE_DATA_DIR", str(tmp_path / "elsewhere"))
-    assert load_config().workspace.data_dir == tmp_path / "elsewhere"
-    monkeypatch.delenv("LEARNTRADE_DATA_DIR")
-    assert str(load_config().workspace.data_dir) in ("data", "./data")
-
-
-def test_ollama_uses_the_configured_address():
-    from types import SimpleNamespace
-    from learntrade.llm.router import LLMRouter
-    r = LLMRouter.__new__(LLMRouter)
-    c = r._build_client(SimpleNamespace(provider="ollama", model="llama3.1", base_url="http://gpu-box:11434/"))
-    assert c._base_url == "http://gpu-box:11434"
-    c = r._build_client(SimpleNamespace(provider="ollama", model="llama3.1", base_url=None))
-    assert c._base_url == "http://localhost:11434"
-
-
-def test_the_portfolio_says_each_thing_once(monkeypatch):
+def test_the_portfolio_says_each_thing_once():
     """An assistant reads all of it before it answers, so repeats and long decimals cost time."""
-    from learntrade import mcp_server
-
     def call(position, state_text, *more, action=None, withheld=False):
         return {"action": action, "position": position, "action_withheld": withheld, "levels": "Buy zone 90–95",
                 "confidence": "proven" if action else "na",
@@ -120,8 +102,7 @@ def test_the_portfolio_says_each_thing_once(monkeypatch):
                             "long": call("High", "In the sell zone", analysts, withheld=True)}}
     row = {"name": "AAA", "weight": 0.123456789, "value": 123456.789, "pnl": -0.0, "note": None,
            "signals": signals}
-    monkeypatch.setattr(mcp_server, "_call", lambda fn, *a: {"ready": True, "holdings": [row], "facts": []})
-    h = mcp_server.tool_portfolio()["holdings"][0]
+    h = brief_portfolio({"ready": True, "holdings": [row], "facts": []})["holdings"][0]
     assert h["weight"] == 0.1235 and h["value"] == 123457 and "note" not in h
     s = h["signals"]
     assert s["price"] == 100.12 and s["overall"]["action_withheld"] and "action" not in s["overall"]

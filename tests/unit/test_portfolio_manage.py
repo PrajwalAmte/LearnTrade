@@ -9,7 +9,7 @@ import pytest
 
 from learntrade.core.types import InstrumentId, Observation
 from learntrade.data.providers.yahoo import parse_dividends
-from learntrade.data.store.pit import PITStore
+from learntrade.data.store import PITStore
 from learntrade.portfolio import journal
 from learntrade.portfolio.advisor import checks, rebalance, tax_report
 from learntrade.portfolio.book import (

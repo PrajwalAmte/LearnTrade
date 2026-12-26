@@ -3,20 +3,22 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import polars as pl
 import pytest
 
 from learntrade.data.analyst import (
-    parse_broker_call, parse_consensus, summarise_calls,
+    parse_broker_call,
+    parse_consensus,
+    summarise_calls,
 )
 from learntrade.quant.signals import build_signals, group_by_call
 from learntrade.quant.zone_backtest import _rule_stats, track_record
 from learntrade.quant.zones import clean_bars, state_arrays, zone_arrays, zones_now
 
-UTC = timezone.utc
+UTC = UTC
 
 
 def _bars(closes, spread=0.01):
@@ -163,7 +165,8 @@ def test_one_proven_rule_gives_a_call_only_for_its_own_time_frame():
 
 
 def test_holdings_are_grouped_with_calls_first_then_top_to_bottom():
-    pos = lambda p, a=None: {"action": a, "position": p}
+    def pos(p, a=None):
+        return {"action": a, "position": p}
     g = group_by_call([("A", pos("Near the bottom of its range")), ("B", pos("Mid-range")),
                        ("C", pos("Mid-range", "Trim")), ("D", pos("Above its usual range")),
                        ("E", pos("Mid-range"))])
@@ -263,17 +266,18 @@ def test_consensus_is_read_from_the_page_and_a_changed_page_gives_nothing():
 
 def test_stock_and_portfolio_routes_carry_zones_and_calls(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
+
     from learntrade.api.app import create_app
-    from learntrade.api.routes import workspace as w
     from learntrade.core import config as cfgmod
-    from learntrade.data.store.pit import PITStore
+    from learntrade.data.store import PITStore
     from learntrade.portfolio.book import save_holdings
     from learntrade.portfolio.resolve import Holding
     from learntrade.setup.demo import generate_demo_data
 
     monkeypatch.setenv("LEARNTRADE_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(cfgmod, "_config", None)
-    monkeypatch.setattr("learntrade.data.analyst.fetch_consensus", lambda *a, **k: None)
+    for page in ("learntrade.stocks", "learntrade.portfolio.overview"):
+        monkeypatch.setattr(f"{page}.fetch_consensus", lambda *a, **k: None)
     with PITStore(tmp_path) as store:
         generate_demo_data(store, mic="XNYS", n_days=700, seed=5)
         save_holdings(tmp_path, [
@@ -312,22 +316,21 @@ def test_only_headlines_about_the_company_count_and_repeats_merge():
 
 
 def test_broker_calls_come_from_stored_headlines_with_dates_and_links(tmp_path):
+    from learntrade.core.types import InstrumentId, Observation
     from learntrade.data.analyst import broker_calls
-    from learntrade.data.corpus.store import CorpusStore
-    corpus = CorpusStore(tmp_path / "corpus.duckdb")
+    from learntrade.data.news import NewsStore
     base = datetime.now(tz=UTC) - timedelta(days=3)
-    for i, (title, url) in enumerate([
+    titles = [
         ("Buy Kaynes Technology; target of Rs 7000: Motilal Oswal - Moneycontrol", "https://x/1"),
         ("Buy Kaynes Technology; target of Rs 7000: Motilal Oswal - Moneycontrol", "https://x/2"),   # repeat
         ("Jefferies cuts Kaynes Technology target to Rs 6,200", "https://x/3"),
         ("Markets rally as banks lead", "https://x/4"),
         ("Motilal Oswal picks 3 stocks to buy this week", "https://x/5"),
-    ]):
-        corpus.ingest_document(text=f"{title}\n{url}", instrument_ids=["XNSE:KAYNES"],
-                               available_at=(base + timedelta(hours=i)).replace(tzinfo=None),
-                               source_id="gnews", doc_type="news", title=title,
-                               metadata={"url": url}, pit_level="partial")
-    calls = broker_calls(corpus, "XNSE:KAYNES", datetime.now(tz=UTC), name="Kaynes Technology India Limited")
-    corpus.close()
+    ]
+    with NewsStore(tmp_path) as news:
+        news.add(Observation(instrument_id=InstrumentId("XNSE:KAYNES"), source_id="gnews", kind="news",
+                             event_time=at, available_at=at, payload={"title": title, "url": url})
+                 for i, (title, url) in enumerate(titles) for at in [base + timedelta(hours=i)])
+        calls = broker_calls(news, "XNSE:KAYNES", datetime.now(tz=UTC), name="Kaynes Technology India Limited")
     assert [c["broker"] for c in calls] == ["Jefferies", "Motilal Oswal"]       # newest first, merged, on-topic
     assert calls[0]["target"] == 6200.0 and calls[1]["rating"] == "buy" and calls[1]["url"].startswith("https://x/")

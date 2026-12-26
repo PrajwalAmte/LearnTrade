@@ -11,10 +11,13 @@ from __future__ import annotations
 import json
 import math
 from collections import defaultdict
+from collections.abc import Iterator
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Any
 
 from learntrade.core.types import InstrumentId
+from learntrade.data.store import PITStore, by_stock
 from learntrade.portfolio import journal, thesis
 from learntrade.portfolio.book import portfolio_dir
 from learntrade.portfolio.state import State
@@ -93,23 +96,19 @@ def _beside(value: float, limit: float) -> str:
     return f"{value:.1%}" if whole == f"{limit:.0%}" else whole
 
 
-def _zone_alerts(store: Any, data_dir: Any, state: State) -> list[dict[str, Any]]:
+def _zone_alerts(store: PITStore, data_dir: Path, state: State) -> list[dict[str, Any]]:
     from learntrade.quant import zone_backtest
-    from learntrade.quant.zones import clean_bars, zones_now
+    from learntrade.quant.zones import HISTORY, zones_now
 
     ids = [r["id"] for r in _priced(state) if r["kind"] in _TRADED and r.get("id")]
     if not ids:
         return []
-    bars = store.query_bars([InstrumentId(i) for i in ids], as_of=state.now,
-                            since=state.now - timedelta(days=1150))
-    if bars.is_empty():
-        return []
-    frames = {str(k[0] if isinstance(k, tuple) else k): g
-              for k, g in bars.group_by("instrument_id")}
+    frames = by_stock(store.query_bars([InstrumentId(i) for i in ids], as_of=state.now,
+                                       since=state.now - HISTORY))
     out: list[dict[str, Any]] = []
     for r in _priced(state):
         frame = frames.get(r.get("id"))
-        z = zones_now(clean_bars(frame)) if frame is not None else None
+        z = zones_now(frame) if frame is not None else None
         if not z:
             continue
         stats = zone_backtest.load(data_dir, r["id"].split(":")[0])
@@ -134,95 +133,19 @@ def _zone_alerts(store: Any, data_dir: Any, state: State) -> list[dict[str, Any]
     return out
 
 
-def checks(store: Any, data_dir: Any, state: State, remember: bool = False) -> dict[str, Any]:
-    """What needs attention today. ``remember`` records what was shown, so the next call can
-    mark which items are new. ``short`` is the message without its subject, for a line that
-    already names it."""
-    p = state.policy
-    whose = "your" if p.set_by_user else "the built-in"
-    items: list[dict[str, Any]] = []
+def checks(store: PITStore, data_dir: Path, state: State, remember: bool = False) -> dict[str, Any]:
+    """
+    What needs attention today, most urgent first.
 
-    def add(level: str, rule: str, name: str, message: str, short: str | None = None) -> None:
-        items.append({"level": level, "rule": rule, "name": name, "message": message,
-                      **({"short": short} if short else {})})
-
+    Each item has a level (act, watch or info), the rule and the name it is about, and a message; ``short``
+    is the message without its subject, for a line that already names it. ``remember`` records what was
+    shown, so that the next call can mark which items are new.
+    """
     if not state.analysis:
         return {"items": [], "notes": ["No holdings yet: sync from Kite or import a file."]}
-
-    imported = str(state.meta.get("imported_at") or "")[:10]
-    if imported:
-        age = (state.now.date() - date.fromisoformat(imported)).days
-        if age > p.stale_after_days:
-            add("watch", "stale", "holdings", f"Your holdings were last updated {age} days ago "
-                "(from " + str(state.meta.get("source")) + "). Sync from Kite first.",
-                f"Your holdings are from {age} days ago. If you have traded since, sync from Kite "
-                "or replace them with a new file.")
-
-    a = state.analysis
-    if a and a["prices"] and a["prices"]["stale"]:
-        add("watch", "stale_prices", "prices", f"{a['prices']['text']} Update prices to bring the "
-            "values here up to date.")
-    for r in _priced(state):
-        if r["kind"] == "stock" and r["weight"] > p.max_stock:
-            share = _beside(r["weight"], p.max_stock)
-            add("act", "max_stock", r["name"], f"{r['name']} is {share} of the "
-                f"portfolio; {whose} limit is {p.max_stock:.0%}.",
-                f"{share} of the portfolio (limit {p.max_stock:.0%}), so a 20% fall in it would "
-                f"take about {0.2 * r['weight']:.0%} off the total")
-        if r["kind"] in _TRADED:
-            if r["pnl_pct"] is not None and r["pnl_pct"] <= -p.max_loss_from_cost:
-                loss = _beside(-r["pnl_pct"], p.max_loss_from_cost)
-                add("act", "loss_from_cost", r["name"], f"{r['name']} is {loss} below "
-                    f"your cost; {whose} limit is {p.max_loss_from_cost:.0%}.",
-                    f"{loss} below your cost (limit {p.max_loss_from_cost:.0%})")
-            fall = r.get("from_1y_high")
-            if fall is not None and fall <= -p.max_fall_from_high:
-                add("watch", "fall_from_high", r["name"], f"{r['name']} is {-fall:.0%} below its "
-                    "1-year high.", f"{-fall:.0%} below its 1-year high")
-    for s in a["allocation"]["sector"]:
-        if s["label"] != "Unknown" and s["weight"] > p.max_sector:
-            share = _beside(s["weight"], p.max_sector)
-            add("act", "max_sector", s["label"], f"{s['label']} is {share} of your "
-                f"directly held stocks; {whose} limit is {p.max_sector:.0%}.",
-                f"{share} of your directly held stocks (limit {p.max_sector:.0%}), and "
-                f"{s['weight_of_total']:.0%} of everything")
-    small_mid = sum(x["weight"] for x in a["allocation"]["size"]
-                    if x["label"].startswith(("Small", "Mid")))
-    if small_mid > p.max_small_mid:
-        share = _beside(small_mid, p.max_small_mid)
-        add("act", "max_small_mid", "small and mid caps", f"Small and mid-size companies are "
-            f"{share} of your stocks; {whose} limit is {p.max_small_mid:.0%}.",
-            f"{share} of your directly held stocks (limit {p.max_small_mid:.0%}); they usually "
-            "swing more than large ones, in both directions")
-    if p.targets:
-        have = {x["label"]: x["weight"] for x in a["allocation"]["asset_class"]}
-        for cls in sorted(set(p.targets) | set(have)):
-            gap = have.get(cls, 0.0) - p.targets.get(cls, 0.0)
-            if abs(gap) > p.band:
-                off = (f"{have.get(cls, 0.0):.0%}, {abs(gap) * 100:.0f} points "
-                       f"{'above' if gap > 0 else 'below'} your target of "
-                       f"{p.targets.get(cls, 0.0):.0%}")
-                add("act", "target", cls, f"{cls} is {off}.", off)
-    for pair in (a.get("risk") or {}).get("moving_together", [])[:3]:
-        add("info", "moving_together", f"{pair['a']} + {pair['b']}",
-            f"{pair['a']} and {pair['b']} moved almost in step over the last year "
-            f"(correlation {pair['correlation']:.2f}).")
-    items += thesis.alerts(store, data_dir, state)
-    items += _zone_alerts(store, data_dir, state)
-    unrecorded = [r["name"] for r in state.reconciliation
-                  if r["status"] == "missing_history" and r["in_ledger"] <= 1e-9]
-    if unrecorded:
-        one = len(unrecorded) == 1
-        add("info", "no_history", "trade history",
-            f"{len(unrecorded)} holding{' has' if one else 's have'} no recorded trades, so "
-            f"returns and tax leave {'it' if one else 'them'} out. Import your Console tradebook.")
-    for r in state.reconciliation:
-        if r["status"] != "matched" and r["name"] not in unrecorded:
-            add("info", "history_mismatch", r["name"], f"{r['name']}: you hold {r['held']:g} but "
-                f"the trade history adds up to {r['in_ledger']:g}.")
-    for t in journal.unlogged(data_dir, state):
-        add("info", "unlogged_trade", t["name"], f"{t['side'].title()} of {t['name']} on "
-            f"{t['day']} has no note in your decision journal.")
+    items = [*_out_of_date(state), *_holding_limits(state), *_mix_limits(state),
+             *thesis.alerts(store, data_dir, state), *_zone_alerts(store, data_dir, state),
+             *_gaps_in_records(data_dir, state)]
 
     seen_path = portfolio_dir(data_dir) / "alerts_seen.json"
     try:
@@ -233,27 +156,115 @@ def checks(store: Any, data_dir: Any, state: State, remember: bool = False) -> d
         i["new"] = f"{i['rule']}|{i['name']}" not in seen
     if remember:
         seen_path.write_text(json.dumps([f"{i['rule']}|{i['name']}" for i in items]))
-    order = {"act": 0, "watch": 1, "info": 2}
-    items.sort(key=lambda i: (order[i["level"]], not i["new"], i["name"]))
+    items.sort(key=lambda i: (("act", "watch", "info").index(i["level"]), not i["new"], i["name"]))
+    p = state.policy
     return {"items": items, "policy": p.source, "targets_set": bool(p.targets),
             "notes": state.notes + ([] if p.targets else [
                 "No target mix set, so only limits are checked. Add [targets] to policy.toml."])}
 
 
+def _item(level: str, rule: str, name: str, message: str, short: str | None = None) -> dict[str, Any]:
+    return {"level": level, "rule": rule, "name": name, "message": message,
+            **({"short": short} if short else {})}
+
+
+def _whose(state: State) -> str:
+    return "your" if state.policy.set_by_user else "the built-in"
+
+
+def _out_of_date(state: State) -> Iterator[dict[str, Any]]:
+    imported = str(state.meta.get("imported_at") or "")[:10]
+    age = (state.now.date() - date.fromisoformat(imported)).days if imported else 0
+    if age > state.policy.stale_after_days:
+        yield _item("watch", "stale", "holdings", f"Your holdings were last updated {age} days ago "
+                    f"(from {state.meta.get('source')}). Sync from Kite first.",
+                    f"Your holdings are from {age} days ago. If you have traded since, sync from Kite "
+                    "or replace them with a new file.")
+    prices = state.analysis["prices"]
+    if prices and prices["stale"]:
+        yield _item("watch", "stale_prices", "prices", f"{prices['text']} Update prices to bring the "
+                    "values here up to date.")
+
+
+def _holding_limits(state: State) -> Iterator[dict[str, Any]]:
+    """Each holding: its size, its loss and its fall from the year's high."""
+    p, whose = state.policy, _whose(state)
+    for r in _priced(state):
+        name, loss, fall = r["name"], -(r["pnl_pct"] or 0), -(r.get("from_1y_high") or 0)
+        if r["kind"] == "stock" and r["weight"] > p.max_stock:
+            share = _beside(r["weight"], p.max_stock)
+            yield _item("act", "max_stock", name,
+                        f"{name} is {share} of the portfolio; {whose} limit is {p.max_stock:.0%}.",
+                        f"{share} of the portfolio (limit {p.max_stock:.0%}), so a 20% fall in it would "
+                        f"take about {0.2 * r['weight']:.0%} off the total")
+        if r["kind"] in _TRADED and loss and loss >= p.max_loss_from_cost:
+            below = _beside(loss, p.max_loss_from_cost)
+            yield _item("act", "loss_from_cost", name, f"{name} is {below} below your cost; {whose} limit "
+                        f"is {p.max_loss_from_cost:.0%}.",
+                        f"{below} below your cost (limit {p.max_loss_from_cost:.0%})")
+        if r["kind"] in _TRADED and fall and fall >= p.max_fall_from_high:
+            yield _item("watch", "fall_from_high", name, f"{name} is {fall:.0%} below its 1-year high.",
+                        f"{fall:.0%} below its 1-year high")
+
+
+def _mix_limits(state: State) -> Iterator[dict[str, Any]]:
+    """The whole mix: sectors, small companies, the target mix, and holdings that move together."""
+    p, whose, mix = state.policy, _whose(state), state.analysis["allocation"]
+    for s in mix["sector"]:
+        if s["label"] != "Unknown" and s["weight"] > p.max_sector:
+            share = _beside(s["weight"], p.max_sector)
+            yield _item("act", "max_sector", s["label"], f"{s['label']} is {share} of your directly held "
+                        f"stocks; {whose} limit is {p.max_sector:.0%}.",
+                        f"{share} of your directly held stocks (limit {p.max_sector:.0%}), and "
+                        f"{s['weight_of_total']:.0%} of everything")
+    small_mid = sum(x["weight"] for x in mix["size"] if x["label"].startswith(("Small", "Mid")))
+    if small_mid > p.max_small_mid:
+        share = _beside(small_mid, p.max_small_mid)
+        yield _item("act", "max_small_mid", "small and mid caps", f"Small and mid-size companies are "
+                    f"{share} of your stocks; {whose} limit is {p.max_small_mid:.0%}.",
+                    f"{share} of your directly held stocks (limit {p.max_small_mid:.0%}); they usually "
+                    "swing more than large ones, in both directions")
+    have = {x["label"]: x["weight"] for x in mix["asset_class"]}
+    for cls in sorted({*p.targets, *have}) if p.targets else ():
+        now, target = have.get(cls, 0.0), p.targets.get(cls, 0.0)
+        if abs(now - target) > p.band:
+            off = (f"{now:.0%}, {abs(now - target) * 100:.0f} points "
+                   f"{'above' if now > target else 'below'} your target of {target:.0%}")
+            yield _item("act", "target", cls, f"{cls} is {off}.", off)
+    for pair in state.analysis["risk"].get("moving_together", [])[:3]:
+        yield _item("info", "moving_together", f"{pair['a']} + {pair['b']}",
+                    f"{pair['a']} and {pair['b']} moved almost in step over the last year "
+                    f"(correlation {pair['correlation']:.2f}).")
+
+
+def _gaps_in_records(data_dir: Path, state: State) -> Iterator[dict[str, Any]]:
+    """Where the trade history does not explain the holdings, and trades without a note."""
+    unrecorded = [r["name"] for r in state.reconciliation
+                  if r["status"] == "missing_history" and r["in_ledger"] <= 1e-9]
+    if unrecorded:
+        one = len(unrecorded) == 1
+        yield _item("info", "no_history", "trade history",
+                    f"{len(unrecorded)} holding{' has' if one else 's have'} no recorded trades, so "
+                    f"returns and tax leave {'it' if one else 'them'} out. Import your Console tradebook.")
+    for r in state.reconciliation:
+        if r["status"] != "matched" and r["name"] not in unrecorded:
+            yield _item("info", "history_mismatch", r["name"], f"{r['name']}: you hold {r['held']:g} but "
+                        f"the trade history adds up to {r['in_ledger']:g}.")
+    for t in journal.unlogged(data_dir, state):
+        yield _item("info", "unlogged_trade", t["name"], f"{t['side'].title()} of {t['name']} on "
+                    f"{t['day']} has no note in your decision journal.")
+
+
 # ── Rebalancing ──────────────────────────────────────────────────────────────
 
 def trade_cost(side: str, iid: str, quantity: float, price: float) -> float | None:
-    """Estimated charges for one delivery trade; None where they are not known (funds)."""
-    from learntrade.execution.costs import compute_trade_cost
+    """Estimated charges for one trade; None where they are not known (funds)."""
+    from learntrade.markets.costs import compute_trade_cost
     from learntrade.markets.loader import get_pack
 
     if iid.startswith("AMFI:"):
         return None          # exit loads depend on the scheme
-    try:
-        pack = get_pack(iid.split(":")[0])
-    except Exception:
-        return None
-    return compute_trade_cost(side, quantity, price, 0.0, 0.0, pack).total
+    return compute_trade_cost(side, quantity, price, get_pack(iid.split(":")[0])).total
 
 
 def rebalance(state: State, new_cash: float = 0.0) -> dict[str, Any]:

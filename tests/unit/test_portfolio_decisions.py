@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from learntrade.core.types import InstrumentId, Observation
-from learntrade.data.store.pit import PITStore
+from learntrade.data.store import PITStore
 from learntrade.portfolio import moves, thesis
 from learntrade.portfolio.advisor import checks
 from learntrade.portfolio.book import merge_trades, save_holdings

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from statistics import median
 from typing import Any
@@ -23,11 +23,11 @@ from typing import Any
 import httpx
 
 from learntrade.core.types import InstrumentId, Observation
+from learntrade.data.store import PITStore
 from learntrade.portfolio.ledger import is_tradebook, parse_tradebook, trade_key
 from learntrade.portfolio.resolve import Holding
 
 logger = logging.getLogger(__name__)
-UTC = timezone.utc
 _MFAPI = "https://api.mfapi.in/mf/{code}"
 SAME_SHARE = 0.05        # closes on NSE and BSE differ by far less than this for one share
 
@@ -155,13 +155,13 @@ def parse_mfapi(code: str, data: dict) -> list[Observation]:
         if nav <= 0:
             continue
         out.append(Observation(instrument_id=iid, source_id="mfapi", kind="bar", event_time=day,
-                               available_at=now, pit_level="none",
+                               available_at=now,
                                payload={"close": nav, "adj_close": nav, "open": nav, "high": nav,
                                         "low": nav, "volume": 0}))
     return out
 
 
-def fetch_prices(store: Any, holdings: list[Holding], days: int = 420) -> dict[str, str]:
+def fetch_prices(store: PITStore, holdings: list[Holding], days: int = 420) -> dict[str, str]:
     """Download recent prices/NAVs for every resolved holding. Returns {id: problem} for failures."""
     from learntrade.data.providers.base import FetchRequest
     from learntrade.data.providers.yahoo import YahooProvider
@@ -179,7 +179,7 @@ def fetch_prices(store: Any, holdings: list[Holding], days: int = 420) -> dict[s
             store.ingest(obs, replace=True)
             kind = next((h.kind for h in holdings if h.id == iid), "")
             # Splits and bonuses: a broker file made before one has the old quantity and cost.
-            store.ingest(list(yp._fetch_splits(InstrumentId(iid))))
+            store.ingest(list(yp.corporate_actions(InstrumentId(iid))))
             if kind == "stock":
                 _fetch_financials(store, yp, iid)
         except Exception as exc:
@@ -197,7 +197,7 @@ def fetch_prices(store: Any, holdings: list[Holding], days: int = 420) -> dict[s
     return problems
 
 
-def import_portfolio(store: Any, data_dir: Path, files: list[tuple[bytes, str]],
+def import_portfolio(store: PITStore, data_dir: Path, files: list[tuple[bytes, str]],
                      offline: bool = False) -> dict[str, Any]:
     """
     Parse one or more broker files, find each holding, save them as THE portfolio, and download
@@ -236,7 +236,7 @@ def import_portfolio(store: Any, data_dir: Path, files: list[tuple[bytes, str]],
             "skipped": skipped, "price_problems": problems, "trades": ledger}
 
 
-def _fetch_all(store: Any, data_dir: Path, holdings: list[Holding]) -> dict[str, str]:
+def _fetch_all(store: PITStore, data_dir: Path, holdings: list[Holding]) -> dict[str, str]:
     """Recent prices for the holdings; with a trade history, prices back to the first trade."""
     from learntrade.data.providers.yahoo import YahooProvider
     from learntrade.portfolio.performance import fetch_history
@@ -257,9 +257,9 @@ def _fetch_all(store: Any, data_dir: Path, holdings: list[Holding]) -> dict[str,
     return fetch_prices(store, [*holdings, nifty])
 
 
-def _fetch_financials(store: Any, provider: Any, iid: str) -> None:
+def _fetch_financials(store: PITStore, provider: Any, iid: str) -> None:
     """Statements of one company: share count -> market value -> size bucket."""
-    store.ingest(list(provider._fetch_fundamentals(InstrumentId(iid))))
+    store.ingest(list(provider.fundamentals(InstrumentId(iid))))
 
 
 def _replace_ids(data_dir: Path, moved: dict[str, str]) -> None:
@@ -277,7 +277,7 @@ def _replace_ids(data_dir: Path, moved: dict[str, str]) -> None:
         p.write_text(json.dumps(doc, indent=2, ensure_ascii=False))
 
 
-def prefer_nse(store: Any, data_dir: Path) -> dict[str, str]:
+def prefer_nse(store: PITStore, data_dir: Path) -> dict[str, str]:
     """
     Move BSE holdings to their NSE listing: the same shares, but with years more price history and
     a market to compare them with. New imports already do this; this catches holdings saved before.
@@ -313,7 +313,7 @@ def prefer_nse(store: Any, data_dir: Path) -> dict[str, str]:
     return moved
 
 
-def refresh_prices(store: Any, data_dir: Path) -> dict[str, str]:
+def refresh_prices(store: PITStore, data_dir: Path) -> dict[str, str]:
     prefer_nse(store, data_dir)
     holdings, _ = load_holdings(data_dir)
     return _fetch_all(store, data_dir, holdings)
@@ -340,7 +340,7 @@ def import_trades(data_dir: Path, files: list[tuple[bytes, str]]) -> dict[str, A
 KITE_SOURCE = "kite"
 
 
-def sync_kite(store: Any, data_dir: Path, holdings: Any, mf_holdings: Any = None,
+def sync_kite(store: PITStore | None, data_dir: Path, holdings: Any, mf_holdings: Any = None,
               positions: Any = None, trades: Any = None, keep_funds_from_files: bool = True,
               offline: bool = False) -> dict[str, Any]:
     """

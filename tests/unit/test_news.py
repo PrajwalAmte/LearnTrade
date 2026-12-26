@@ -1,20 +1,21 @@
-"""News pipeline: RSS parsing, PIT-safe corpus ingestion, headlines, event tags."""
+"""News: reading feeds, storing each article once, and never showing one before it was published."""
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 from learntrade.core.types import InstrumentId, Observation
-from learntrade.data.corpus.news import (
-    ingest_news, recent_headlines, tag_events, evidence_summary_for,
-)
-from learntrade.data.corpus.store import CorpusStore
+from learntrade.data.news import NewsStore, recent_headlines
 from learntrade.data.providers.base import FetchRequest
-from learntrade.data.providers.news import RSSNewsProvider, parse_rss
-from learntrade.data.store.pit import PITStore
-from learntrade.llm.extraction.schemas import ExtractedEvidence
-
-UTC = timezone.utc
+from learntrade.data.providers.news import (
+    GDELTNewsProvider,
+    GoogleNewsProvider,
+    RSSNewsProvider,
+    company_search_name,
+    parse_rss,
+)
+from learntrade.data.store import PITStore
 
 RSS = """<?xml version="1.0"?><rss version="2.0"><channel>
 <item><title>Reliance posts record quarterly results</title>
@@ -24,82 +25,61 @@ RSS = """<?xml version="1.0"?><rss version="2.0"><channel>
 <item><title>Too old</title><link>http://x/3</link>
 <pubDate>Mon, 01 Jan 2023 10:00:00 GMT</pubDate></item>
 </channel></rss>"""
+PUBLISHED = datetime(2024, 1, 15, 10, tzinfo=UTC)
+JANUARY = FetchRequest("news", datetime(2024, 1, 1, tzinfo=UTC), datetime(2024, 2, 1, tzinfo=UTC),
+                       {InstrumentId("XNSE:RELIANCE")}, {"names": {"XNSE:RELIANCE": "Reliance Industries Limited"}})
 
 
-def _obs(iid: str, title: str, published: datetime, url: str) -> Observation:
-    return Observation(
-        instrument_id=InstrumentId(iid), source_id="rss", kind="news",
-        event_time=published, available_at=published,
-        payload={"title": title, "summary": "", "url": url}, pit_level="partial",
-    )
+def article(iid: str, title: str, url: str) -> Observation:
+    return Observation(instrument_id=InstrumentId(iid), source_id="rss", kind="news", event_time=PUBLISHED,
+                       available_at=PUBLISHED, payload={"title": title, "summary": "", "url": url})
 
 
-def test_parse_rss_strips_html_and_parses_dates():
+def test_feeds_are_read_without_their_html():
     items = parse_rss(RSS)
-    assert items[0]["summary"] == "Profit up 12%"
-    assert items[0]["published"] == datetime(2024, 1, 15, 10, tzinfo=UTC)
+    assert items[0]["summary"] == "Profit up 12%" and items[0]["published"] == PUBLISHED
     assert items[1]["published"] is None
+    assert parse_rss("not a feed") == []
 
 
-def test_provider_drops_undated_and_out_of_window(monkeypatch):
-    p = RSSNewsProvider(templates=["http://feed/{ticker}"])
-    monkeypatch.setattr(p, "_get", lambda url: RSS)
-    req = FetchRequest(
-        "news", since=datetime(2024, 1, 1, tzinfo=UTC), until=datetime(2024, 2, 1, tzinfo=UTC),
-        instruments={InstrumentId("XNSE:RELIANCE")}, market="XNSE",
-    )
-    out = list(p.fetch(req))
+def test_articles_without_a_time_or_outside_the_period_are_dropped(monkeypatch):
+    source = RSSNewsProvider(["http://feed/{ticker}"])
+    monkeypatch.setattr(source, "_get", lambda url: SimpleNamespace(text=RSS))
+    out = list(source.fetch(JANUARY))
     assert [o.payload["title"] for o in out] == ["Reliance posts record quarterly results"]
-    assert out[0].available_at == out[0].event_time  # never earlier than publication
+    assert out[0].available_at == PUBLISHED
 
 
-def test_same_timestamp_articles_not_collapsed_in_pit_store(tmp_path):
-    t = datetime(2024, 1, 15, 10, tzinfo=UTC)
+def test_google_news_is_searched_by_the_company_name(monkeypatch):
+    asked = {}
+    source = GoogleNewsProvider()
+    monkeypatch.setattr(source, "_get", lambda url, params: asked.update(params) or SimpleNamespace(text=RSS))
+    assert len(list(source.fetch(JANUARY))) == 1
+    assert asked["q"].startswith('"Reliance Industries" (') and asked["gl"] == "IN"
+    assert company_search_name("Apple Inc.", "AAPL") == "Apple"
+    assert company_search_name(None, "AAPL") == "AAPL"
+
+
+def test_gdelt_errors_sent_as_plain_text_give_no_articles(monkeypatch):
+    source = GDELTNewsProvider()
+    monkeypatch.setattr(source, "_get", lambda url, params: SimpleNamespace(text="Please limit requests"))
+    assert list(source.fetch(JANUARY)) == []
+
+
+def test_two_articles_at_the_same_moment_are_both_kept(tmp_path):
     with PITStore(tmp_path) as store:
-        store.ingest([_obs("XNSE:TCS", "A", t, "u1"), _obs("XNSE:TCS", "B", t, "u2")])
-        df = store.query_observations(as_of=t + timedelta(days=1), since=t - timedelta(days=1),
-                                      kind="news")
-    assert df.height == 2
+        store.ingest([article("XNSE:TCS", "A", "u1"), article("XNSE:TCS", "B", "u2")])
+        found = store.query_observations(as_of=PUBLISHED + timedelta(days=1),
+                                         since=PUBLISHED - timedelta(days=1), kind="news")
+    assert found.height == 2
 
 
-def test_ingest_merges_instruments_and_respects_pit(tmp_path):
-    t = datetime(2024, 1, 15, 10, tzinfo=UTC)
-    corpus = CorpusStore(tmp_path / "c.duckdb")
-    added = ingest_news(
-        [_obs("XNSE:TCS", "Sector news", t, "u"), _obs("XNSE:INFY", "Sector news", t, "u")],
-        corpus,
-    )
-    assert added == 1  # one article, two instruments
-    day = t + timedelta(days=1)
-    assert recent_headlines(corpus, "XNSE:INFY", day)[0].endswith("Sector news")
-    # Before publication: invisible (no lookahead).
-    assert recent_headlines(corpus, "XNSE:INFY", t - timedelta(hours=1)) == []
-    # Older than window: excluded.
-    assert recent_headlines(corpus, "XNSE:INFY", t + timedelta(days=30), days=7) == []
-    corpus.close()
-
-
-def test_event_tags():
-    assert tag_events(["Q3 results beat", "Board approves dividend"]) == {
-        "earnings", "corporate_action"}
-    assert tag_events(["Stock moves sideways"]) == set()
-
-
-def test_evidence_roundtrip_and_unextracted(tmp_path):
-    t = datetime(2024, 1, 15, 10, tzinfo=UTC)
-    corpus = CorpusStore(tmp_path / "c.duckdb")
-    ingest_news([_obs("XNSE:TCS", "Guidance raised", t, "u")], corpus)
-    now = datetime(2024, 1, 16)
-    docs = corpus.unextracted_documents(now)
-    assert len(docs) == 1
-    corpus.save_evidence(ExtractedEvidence(
-        doc_id=docs[0]["doc_id"], instrument_ids=["XNSE:TCS"],
-        available_at=datetime(2024, 1, 15, 10), event_type="guidance",
-        guidance_change="raised", confidence=0.8,
-    ))
-    assert corpus.unextracted_documents(now) == []
-    feats = evidence_summary_for(corpus, "XNSE:TCS", datetime(2024, 1, 16, tzinfo=UTC))
-    assert feats["guidance_change_score"] == 1.0
-    # PIT: evidence published after as_of is not visible.
-    assert evidence_summary_for(corpus, "XNSE:TCS", datetime(2024, 1, 14, tzinfo=UTC)) == {}
-    corpus.close()
+def test_an_article_is_stored_once_and_shown_only_after_it_was_published(tmp_path):
+    both = [article("XNSE:TCS", "Sector news", "u"), article("XNSE:INFY", "Sector news", "u")]
+    assert recent_headlines(tmp_path, "XNSE:INFY", PUBLISHED) == []             # nothing downloaded yet
+    with NewsStore(tmp_path) as news:
+        assert news.add(both) == 1 and news.add(both) == 0
+    assert recent_headlines(tmp_path, "XNSE:INFY", PUBLISHED + timedelta(days=1)) == ["2024-01-15: Sector news"]
+    assert recent_headlines(tmp_path, "XNSE:INFY", PUBLISHED - timedelta(hours=1)) == []
+    assert recent_headlines(tmp_path, "XNSE:INFY", PUBLISHED + timedelta(days=30), days=7) == []
+    assert recent_headlines(tmp_path, "XNSE:WIPRO", PUBLISHED + timedelta(days=1)) == []

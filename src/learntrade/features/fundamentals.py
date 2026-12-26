@@ -24,8 +24,11 @@ Raw features (before the cross-sectional normalisation applied in price_volume):
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 import polars as pl
+
+from learntrade.data.store import PITStore
 
 FUNDAMENTAL_FEATURES = [
     "earnings_yield", "book_to_price", "sales_to_price",
@@ -136,7 +139,8 @@ def attach_fundamentals(
     return joined.drop(["_d", "_avail", "eps", "bvps", "sps", "_sh"])
 
 
-def snapshot(store, instrument_id: str, price: float | None, as_of: datetime) -> dict:
+def snapshot(store: PITStore, instrument_id: str, price: float | None,
+             as_of: datetime) -> dict[str, Any]:
     """Readable valuation/quality numbers for one stock (for the detail page). Empty if unknown."""
     st = store.query_fundamentals(as_of, None)
     if st.is_empty():
@@ -145,7 +149,8 @@ def snapshot(store, instrument_id: str, price: float | None, as_of: datetime) ->
     if st.is_empty():
         return {}
     r = statement_ratios(st, store.query_splits()).sort("event_time").tail(1).row(0, named=True)
-    out: dict = {"as_of_period": r["event_time"].date().isoformat() if r.get("event_time") else None}
+    period = r.get("event_time")
+    out: dict[str, Any] = {"as_of_period": period.date().isoformat() if period else None}
     if price and price > 0:
         if r.get("eps") and r["eps"] > 0:
             out["pe"] = round(price / r["eps"], 1)

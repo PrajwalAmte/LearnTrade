@@ -14,6 +14,7 @@ import subprocess
 import sys
 import threading
 import uuid
+from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -75,24 +76,18 @@ def start(title: str, steps: list[Step]) -> Job:
     return job
 
 
-def _data_dir():
-    from learntrade.core.config import get_config
-    return get_config().workspace.data_dir
-
-
 def _run(job: Job) -> None:
     from learntrade.core.activity import clear_job, mark_job
-    try:
-        mark_job(_data_dir(), job.title)
-    except Exception:
-        pass
+    from learntrade.core.config import get_config
+
+    folder = get_config().workspace.data_dir
+    with suppress(OSError):             # the note for other programs is a courtesy, not a condition
+        mark_job(folder, job.title)
     try:
         _run_steps(job)
     finally:
-        try:
-            clear_job(_data_dir())
-        except Exception:
-            pass
+        with suppress(OSError):
+            clear_job(folder)
 
 
 def _run_steps(job: Job) -> None:

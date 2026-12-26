@@ -21,7 +21,8 @@ from __future__ import annotations
 
 import json
 import math
-from datetime import datetime, timedelta, timezone
+from contextlib import suppress
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +31,7 @@ import polars as pl
 
 from learntrade.core.types import InstrumentId
 from learntrade.data.freshness import price_dates, stamp
+from learntrade.data.store import PITStore, by_stock
 
 FACTORS = ("momentum", "value", "quality", "growth", "risk", "size")
 PRICE_ONLY_FACTORS = ("momentum", "risk")
@@ -54,7 +56,8 @@ _WORDS: dict[str, tuple[str, str, str, str, str]] = {   # bottom fifth ... top f
     "momentum": ("Weak trend", "Below-average trend", "Average trend", "Above-average trend", "Strong trend"),
     "value": ("Expensive", "Somewhat expensive", "Fairly priced", "Somewhat cheap", "Cheap"),
     "quality": ("Weak", "Below average", "Average", "Above average", "Strong"),
-    "growth": ("Shrinking or slow", "Below-average growth", "Average growth", "Above-average growth", "Fast growing"),
+    "growth": ("Shrinking or slow", "Below-average growth", "Average growth", "Above-average growth",
+               "Fast growing"),
     "risk": ("Calm", "Below-average swings", "Average swings", "Above-average swings", "Very volatile"),
     "size": ("Among the smallest", "Smaller than most", "Mid-sized", "Larger than most", "Among the largest"),
 }
@@ -70,7 +73,7 @@ def describe(factor: str, percentile: float | None) -> str | None:
 
 # ── Raw metrics from prices and statements ───────────────────────────────────────────────────
 
-def metrics_for(store: Any, ids: list[str], now: datetime) -> dict[str, dict[str, float | None]]:
+def metrics_for(store: PITStore, ids: list[str], now: datetime) -> dict[str, dict[str, float | None]]:
     """Raw factor inputs for each instrument id that has prices (others are left out)."""
     from learntrade.features.fundamentals import FUNDAMENTAL_FEATURES, attach_fundamentals
 
@@ -84,8 +87,7 @@ def metrics_for(store: Any, ids: list[str], now: datetime) -> dict[str, dict[str
                 .sort(["instrument_id", "event_time"]))
     out: dict[str, dict[str, float | None]] = {}
     last_rows: list[dict[str, Any]] = []
-    for key, g in bars.group_by("instrument_id", maintain_order=True):
-        iid = str(key[0] if isinstance(key, tuple) else key)
+    for iid, g in by_stock(bars).items():
         c = g["close"].to_numpy()
         m: dict[str, float | None] = {k: None for k in METRICS}
         if len(c) >= 253:
@@ -114,7 +116,7 @@ def metrics_for(store: Any, ids: list[str], now: datetime) -> dict[str, dict[str
 
 # ── Reference distribution (the market's stocks), cached per day of data ──────────────────────
 
-def reference(store: Any, mic: str, data_dir: Path, now: datetime) -> dict[str, Any]:
+def reference(store: PITStore, mic: str, data_dir: Path, now: datetime) -> dict[str, Any]:
     """Sorted values of each metric across the market's reference group."""
     members = [str(i) for i in store.get_model_current(mic, now)]
     newest = store.newest_bars(members)
@@ -130,10 +132,8 @@ def reference(store: Any, mic: str, data_dir: Path, now: datetime) -> dict[str, 
     values = {k: sorted(v[k] for v in mets.values() if v.get(k) is not None) for k in METRICS}
     d = {"key": key, "market": mic, "n": len(mets),
          "as_of": dated["date"] if dated else "none", "values": values}
-    try:
+    with suppress(OSError):
         cache.write_text(json.dumps(d))
-    except OSError:
-        pass
     return d
 
 
@@ -166,11 +166,17 @@ def profile_from_metrics(m: dict[str, float | None], ref: dict[str, Any],
     }
 
 
-def profiles(store: Any, ids: list[str], mic: str, data_dir: Path, now: datetime | None = None,
+def comparison_market(store: PITStore, mic: str, now: datetime) -> str:
+    """The market whose stocks ``mic``'s are compared with: BSE shares use the NSE list, because
+    almost every one of them trades there too and there is no separate BSE list."""
+    return "XNSE" if mic == "XBOM" and not store.get_model_current(mic, now) else mic
+
+
+def profiles(store: PITStore, ids: list[str], mic: str, data_dir: Path, now: datetime | None = None,
              company: dict[str, bool] | None = None) -> dict[str, dict[str, Any]]:
     """Factor profile for each id (those with prices). ``company[id] = False`` marks funds/ETFs."""
-    now = now or datetime.now(tz=timezone.utc)
-    ref = reference(store, mic, data_dir, now)
+    now = now or datetime.now(tz=UTC)
+    ref = reference(store, comparison_market(store, mic, now), data_dir, now)
     if not ref.get("n"):
         return {}
     company = company or {}

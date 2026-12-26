@@ -20,11 +20,14 @@ import json
 import logging
 import re
 import time
-from datetime import datetime, timedelta, timezone
+from contextlib import suppress
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import httpx
+
+from learntrade.data.news import NewsStore
 
 logger = logging.getLogger(__name__)
 
@@ -42,15 +45,18 @@ BROKERS = DEMO_BROKERS + [
     "Dolat Capital", "Centrum", "Keynote", "Monarch", "JM Financial", "Equirus", "Ventura",
     "Wells Fargo", "Piper Sandler", "Evercore", "Raymond James", "RBC", "Mizuho", "Daiwa",
 ]
-_BROKER_RE = re.compile(r"\b(" + "|".join(re.escape(b) for b in sorted(BROKERS, key=len, reverse=True)) + r")\b", re.I)
+_BROKER_RE = re.compile(
+    r"\b(" + "|".join(re.escape(b) for b in sorted(BROKERS, key=len, reverse=True)) + r")\b", re.I)
 
 _BUY = r"strong buy|buy|accumulate|add|outperform|overweight|positive|top pick|bullish"
 _HOLD = r"hold|neutral|equal[- ]weight|market perform|in[- ]line|sector perform|mkt perform"
 _SELL = r"sell|reduce|underperform|underweight|negative|bearish"
 _RATING_RE = re.compile(rf"\b(?P<buy>{_BUY})\b|\b(?P<hold>{_HOLD})\b|\b(?P<sell>{_SELL})\b", re.I)
 _TARGET_RE = re.compile(
-    r"(?:target(?:\s+price)?|\bTP\b|\bPT\b)[^\d₹$€£]{0,30}(?:Rs\.?|₹|INR|\$|USD)?\s*([\d][\d,]*(?:\.\d+)?)", re.I)
-_AFTER_RE = re.compile(r"\b(upgrades?|downgrades?|maintains?|reiterates?|initiates?|retains?|raises?|cuts?|lowers?)\b", re.I)
+    r"(?:target(?:\s+price)?|\bTP\b|\bPT\b)[^\d₹$€£]{0,30}"
+    r"(?:Rs\.?|₹|INR|\$|USD)?\s*([\d][\d,]*(?:\.\d+)?)", re.I)
+_AFTER_RE = re.compile(r"\b(upgrades?|downgrades?|maintains?|reiterates?|initiates?|retains?|raises?|cuts?|"
+                       r"lowers?)\b", re.I)
 
 
 def parse_broker_call(title: str) -> dict[str, Any] | None:
@@ -103,18 +109,15 @@ def is_about(title: str, symbol: str, name: str | None) -> bool:
     return any(f" {c} " in t for c in candidates if len(c) >= 2)
 
 
-def broker_calls(corpus: Any, instrument_id: str, as_of: datetime, days: int = 90,
+def broker_calls(news: NewsStore, instrument_id: str, as_of: datetime, days: int = 90,
                  limit: int = 12, name: str | None = None) -> list[dict[str, Any]]:
     """Broker calls found in stored headlines for one stock, newest first, with date and link.
     Only headlines that name the company (or ticker) count; repeats of the same headline are merged."""
-    as_of_naive = as_of.replace(tzinfo=None)
-    docs = corpus.list_documents(as_of=as_of_naive, doc_type="news", instrument_id=instrument_id,
-                                 since=as_of_naive - timedelta(days=days), limit=200)
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
     symbol = instrument_id.split(":")[-1]
-    for d in docs:
-        title = d.get("title") or ""
+    for d in news.articles(instrument_id, as_of, days, limit=200):
+        title = d["title"] or ""
         call = parse_broker_call(title)
         if call is None or not is_about(title, symbol, name):
             continue
@@ -122,14 +125,8 @@ def broker_calls(corpus: Any, instrument_id: str, as_of: datetime, days: int = 9
         if key in seen:
             continue
         seen.add(key)
-        meta = d.get("metadata")
-        if isinstance(meta, str):
-            try:
-                meta = json.loads(meta)
-            except ValueError:
-                meta = {}
-        out.append({**call, "date": f"{d['available_at']:%Y-%m-%d}", "title": d["title"],
-                    "url": (meta or {}).get("url"), "source": d.get("source_id")})
+        out.append({**call, "date": f"{d['available_at']:%Y-%m-%d}", "title": title,
+                    "url": json.loads(d["metadata"] or "{}").get("url"), "source": d["source_id"]})
         if len(out) >= limit:
             break
     return out
@@ -178,7 +175,10 @@ def parse_consensus(page_html: str) -> dict[str, Any] | None:
         trend = trend or (t[0] if t else {})
     if not fin and not trend:
         return None
-    g = lambda k: (fin.get(k) or {}).get("raw") if isinstance(fin.get(k), dict) else fin.get(k)
+
+    def g(key: str) -> Any:
+        return fin[key].get("raw") if isinstance(fin.get(key), dict) else fin.get(key)
+
     buy = int(trend.get("strongBuy", 0)) + int(trend.get("buy", 0))
     sell = int(trend.get("sell", 0)) + int(trend.get("strongSell", 0))
     hold = int(trend.get("hold", 0))
@@ -228,8 +228,6 @@ def fetch_consensus(ticker: str, cache_path: Path | None = None, max_age_hours: 
         data = None
     if cache_path:
         cache[ticker] = {"at": time.time(), "data": data}
-        try:
+        with suppress(OSError):
             Path(cache_path).write_text(json.dumps(cache))
-        except OSError:
-            pass
     return data

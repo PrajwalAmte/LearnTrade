@@ -1,13 +1,3 @@
-"""
-LearnTrade — local-first, market-agnostic trading intelligence engine.
-
-    from learntrade import Workspace
-
-    ws = Workspace()
-    forecasts = ws.rank(market="XNYS", horizon="swing_20d")
-"""
-
-from __future__ import annotations
+"""LearnTrade: a personal stock portfolio manager that runs on your own computer and never trades."""
 
 __version__ = "0.1.0-dev"
-__all__ = ["__version__"]

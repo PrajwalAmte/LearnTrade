@@ -20,6 +20,9 @@ from typing import Any
 import numpy as np
 import polars as pl
 
+from learntrade.core.types import InstrumentId
+from learntrade.data.store import PITStore, by_stock
+
 # How much of a forecast survives, by reliability level (see quant.reliability).
 EVIDENCE_WEIGHT: dict[str, float] = {"modest": 1.0, "unproven": 0.5}
 
@@ -109,21 +112,19 @@ def price_summary(closes: list[float]) -> dict[str, Any]:
 
 # ── Familiarity: is this stock like the ones the model learned from? ─────────
 
-def _profiles(store: Any, ids: list[str], now: datetime) -> dict[str, dict[str, float]]:
-    from learntrade.core.types import InstrumentId
+def _profiles(store: PITStore, ids: list[str], now: datetime) -> dict[str, dict[str, float]]:
     bars = store.query_bars([InstrumentId(i) for i in ids], as_of=now, since=now - timedelta(days=180))
     out: dict[str, dict[str, float]] = {}
     if bars.is_empty():
         return out
     bars = bars.with_columns([pl.col(c).cast(pl.Float64, strict=False) for c in ("close", "volume")])
-    for iid, g in bars.sort("event_time").group_by("instrument_id"):
-        iid = iid[0] if isinstance(iid, tuple) else iid
+    for iid, g in by_stock(bars).items():
         c = g["close"].drop_nulls().to_numpy()
         v = g["volume"].fill_null(0).to_numpy()
         if len(c) < 40:
             continue
         r = np.diff(np.log(c[c > 0]))
-        out[str(iid)] = {
+        out[iid] = {
             "volatility": float(np.std(r, ddof=1) * math.sqrt(252)),
             "traded_value": float(np.median((g["close"].to_numpy() * v)[-60:])),
             "close": float(c[-1]),
@@ -143,9 +144,9 @@ def _profiles(store: Any, ids: list[str], now: datetime) -> dict[str, dict[str, 
     return out
 
 
-def familiarity(store: Any, iid: str, members: list[str], now: datetime) -> dict[str, Any]:
+def why_unfamiliar(store: PITStore, iid: str, members: list[str], now: datetime) -> list[str]:
     """
-    Compare a stock outside the list with the list the model was trained on.
+    How a stock outside the list differs from the stocks the model learned from (empty: it does not).
 
     Unfamiliar = clearly smaller (market value, or trading activity when financials are
     missing) than the smallest stock in the list, or much more volatile than the most volatile
@@ -156,7 +157,7 @@ def familiarity(store: Any, iid: str, members: list[str], now: datetime) -> dict
     me = prof.get(iid)
     ref = [prof[m] for m in others if m in prof]
     if me is None or len(ref) < 5:
-        return {"familiar": True, "reasons": []}
+        return []
     reasons: list[str] = []
     ref_mv = [p["market_value"] for p in ref if "market_value" in p]
     if "market_value" in me and len(ref_mv) >= 5:
@@ -173,4 +174,4 @@ def familiarity(store: Any, iid: str, members: list[str], now: datetime) -> dict
     if me["volatility"] > 1.25 * top_vol:
         reasons.append(f"It moves much more: {me['volatility']:.0%} a year against at most "
                        f"{top_vol:.0%} for the stocks the model learned from.")
-    return {"familiar": not reasons, "reasons": reasons}
+    return reasons

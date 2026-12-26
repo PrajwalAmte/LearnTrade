@@ -10,15 +10,11 @@ checked against the current law.
 from __future__ import annotations
 
 import logging
+import tomllib
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any
-
-try:
-    import tomllib
-except ModuleNotFoundError:  # pragma: no cover  (python < 3.11)
-    import tomli as tomllib
 
 logger = logging.getLogger(__name__)
 
@@ -46,12 +42,12 @@ class Policy:
     bonuses: list[tuple[str, date]] = field(default_factory=list)   # (instrument id, date)
 
     source: str = "built-in defaults"
+    problems: list[str] = field(default_factory=list)
 
     @property
     def set_by_user(self) -> bool:
         """False while there is no policy.toml, so nothing calls the built-in limits "yours"."""
         return self.source != "built-in defaults"
-    problems: list[str] = field(default_factory=list)
 
 
 _SECTIONS = {

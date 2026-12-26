@@ -337,9 +337,7 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--s
 <symbol id="i-pie" viewBox="0 0 24 24"><path d="M21 12A9 9 0 1 1 12 3v9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/></symbol>
 <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v4h16v-4"/></symbol>
 <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
-<symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H10l-5 4v-4H4z"/></symbol>
 <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
-<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol>
 </defs></svg>
 
 <a class="skip" href="#content">Skip to content</a>
@@ -386,7 +384,7 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--s
   <section id="vProgress" tabindex="-1" hidden>
     <div class="card">
       <h1 id="jobTitle" style="font-size:17px;margin-bottom:4px">Working…</h1>
-      <p class="card-sub" id="jobSub">Please keep this window open. The first time can take a few minutes.</p>
+      <p class="card-sub">Please keep this window open. The first time can take a few minutes.</p>
       <div class="prog" role="progressbar" aria-labelledby="jobTitle" aria-valuemin="0" aria-valuemax="100" id="jobBar"><i style="width:3%"></i></div>
       <div class="tiny muted" id="jobMeta"></div>
       <ul class="steps" id="jobSteps"></ul>
@@ -409,11 +407,11 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--s
       <button class="btn" id="btnRefresh"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Update data</button>
     </div>
     <div id="rankErr" class="err-card" role="alert" hidden></div>
-    <div class="strip" id="trust"><span class="badge" id="trustBadge">…</span><span class="head" id="trustHead">Checking how well the model has worked…</span><button class="btn link sm" id="trustToggle" aria-expanded="false" aria-controls="trustDetail">Details</button></div>
+    <div class="strip"><span class="badge" id="trustBadge">…</span><span class="head" id="trustHead">Checking how well the model has worked…</span><button class="btn link sm" id="trustToggle" aria-expanded="false" aria-controls="trustDetail">Details</button></div>
     <div class="card" id="trustDetail" hidden><ul class="small" id="trustWhy" style="margin:0 0 12px;padding-left:18px"></ul><div class="facts" id="trustFacts"></div></div>
     <div class="callout" id="gateNote" hidden><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><span></span></div>
     <div class="card" style="padding:6px 8px 4px">
-      <div class="tablewrap"><table class="rt" id="rankTable" aria-label="Stocks">
+      <div class="tablewrap"><table class="rt" aria-label="Stocks">
         <thead><tr id="rankHead"></tr></thead>
         <tbody id="rankBody"></tbody>
       </table></div>
@@ -425,7 +423,7 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--s
   <!-- Stock detail -->
   <section id="vDetail" tabindex="-1" hidden>
     <button class="back" id="btnBack"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg>Back</button>
-    <div id="dBody">
+    <div>
       <div class="d-head"><div><h1 id="dName"></h1><div class="muted small" id="dSub"></div><div class="chips" id="dChips"></div></div>
         <div class="d-price" id="dPrice"></div></div>
       <div id="dAsk" class="asks" style="margin-bottom:12px" hidden></div>
@@ -794,7 +792,6 @@ function renderRank() {
       /^[A-Z0-9][A-Z0-9.&\-]{0,19}$/.test(sym) ? el('button', { class: 'btn primary', onclick: () => checkSymbol() }, `Check ${sym} against the market`) : null))));
     return;
   }
-  const maxAbs = Math.max(...RANK.rows.map(r => Math.abs(r.expected_return || 0)), 1e-9);
   for (const r of rows) {
     const tr = el('tr', { class: 'link', style: `--cols:${cols.length - 2 <= 5 ? cols.length - 2 : Math.ceil((cols.length - 2) / 2)}`, onclick: openRow });
     for (const c of cols) {
@@ -804,7 +801,7 @@ function renderRank() {
       else if (c.key === 'expected_return') td.append(r.expected_return == null ? '—' : el('span', { class: r.expected_return >= 0 ? 'pos' : 'neg', text: pct(r.expected_return) }));
       else if (c.key === 'p_up') td.append(r.p_up == null ? '—' : (r.p_up * 100).toFixed(0) + '%');
       else if (c.key === 'risk') td.append((r.risk * 100).toFixed(0) + '%');
-      else { const v = sortVal(r, c.key); td.append(v == null ? el('span', { class: 'muted', text: '—' }) : el('div', { class: 'pb' + (c.risk ? ' risk' : ''), title: `${v}th percentile` }, el('div', { class: 't' }, el('i', { style: `width:${v}%` })), el('span', { text: String(v) }))); }
+      else { const v = sortVal(r, c.key); td.append(v == null ? el('span', { class: 'muted', text: '—' }) : el('div', { class: 'pb' + (c.risk ? ' risk' : ''), title: `${v} out of 100` }, el('div', { class: 't' }, el('i', { style: `width:${v}%` })), el('span', { text: String(v) }))); }
       tr.append(td);
     }
     body.append(tr);

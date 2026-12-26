@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from learntrade.core.types import InstrumentId
+from learntrade.data.store import PITStore
 from learntrade.portfolio.state import NIFTY50, State, attach
 
 # metric -> (name shown to people, unit)
@@ -40,16 +41,16 @@ REVIEW_DAYS = 90
 _YEAR = (350, 380)          # days between a quarter and the same quarter a year earlier
 
 
-def _path(data_dir: Any) -> Path:
+def _path(data_dir: Path) -> Path:
     return Path(data_dir) / "portfolio" / "theses.json"
 
 
-def load(data_dir: Any) -> list[dict[str, Any]]:
+def load(data_dir: Path) -> list[dict[str, Any]]:
     p = _path(data_dir)
     return json.loads(p.read_text()) if p.exists() else []
 
 
-def _save(data_dir: Any, entries: list[dict[str, Any]]) -> None:
+def _save(data_dir: Path, entries: list[dict[str, Any]]) -> None:
     p = _path(data_dir)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(entries, indent=2, ensure_ascii=False))
@@ -71,7 +72,7 @@ def _quarter_growth(rows: list[dict[str, Any]], column: str) -> dict[str, Any] |
             "basis": f"quarter to {end:%b %Y} against a year earlier"}
 
 
-def measures(store: Any, state: State, iid: str) -> dict[str, dict[str, Any]]:
+def measures(store: PITStore, state: State, iid: str) -> dict[str, dict[str, Any]]:
     """Today's value of every metric that can be measured for one instrument."""
     from learntrade.features.fundamentals import snapshot
 
@@ -140,7 +141,7 @@ def _condition(raw: dict[str, Any]) -> dict[str, Any]:
     return {"metric": metric, "op": op, "value": value}
 
 
-def add(store: Any, data_dir: Any, state: State, symbol: str, why: str,
+def add(store: PITStore, data_dir: Path, state: State, symbol: str, why: str,
         breaks_if: list[dict[str, Any]] | None = None, in_words: str | None = None,
         review_days: int = REVIEW_DAYS) -> dict[str, Any]:
     """
@@ -180,7 +181,7 @@ def _open_entry(entries: list[dict[str, Any]], entry_id: str) -> dict[str, Any]:
     return e
 
 
-def close(data_dir: Any, state: State, entry_id: str, because: str = "") -> dict[str, Any]:
+def close(data_dir: Path, state: State, entry_id: str, because: str = "") -> dict[str, Any]:
     entries = load(data_dir)
     e = _open_entry(entries, entry_id)
     e["closed"] = state.now.date().isoformat()
@@ -189,7 +190,7 @@ def close(data_dir: Any, state: State, entry_id: str, because: str = "") -> dict
     return e
 
 
-def still_true(data_dir: Any, state: State, entry_id: str, days: int = REVIEW_DAYS) -> dict[str, Any]:
+def still_true(data_dir: Path, state: State, entry_id: str, days: int = REVIEW_DAYS) -> dict[str, Any]:
     """You re-read it and it still holds: ask again after ``days``."""
     entries = load(data_dir)
     e = _open_entry(entries, entry_id)
@@ -200,7 +201,7 @@ def still_true(data_dir: Any, state: State, entry_id: str, days: int = REVIEW_DA
 
 # ── Checking them ────────────────────────────────────────────────────────────
 
-def status(store: Any, state: State, entry: dict[str, Any]) -> dict[str, Any]:
+def status(store: PITStore, state: State, entry: dict[str, Any]) -> dict[str, Any]:
     """The entry with each condition's current value: ok, broken, or unknown (no data)."""
     values = measures(store, state, entry["instrument"])
     since = _against_index(state, entry["instrument"], date.fromisoformat(entry["date"]))
@@ -226,7 +227,7 @@ def status(store: Any, state: State, entry: dict[str, Any]) -> dict[str, Any]:
             "review_due": state.now.date().isoformat() >= entry["review_on"]}
 
 
-def review(store: Any, data_dir: Any, state: State) -> dict[str, Any]:
+def review(store: PITStore, data_dir: Path, state: State) -> dict[str, Any]:
     """Every open thesis with its status, broken ones first, and stocks held without one."""
     entries = [status(store, state, e) for e in load(data_dir) if not e["closed"]]
     order = {"broken": 0, "not measurable yet": 1, "your own judgement": 2, "holds": 3}
@@ -242,7 +243,7 @@ def review(store: Any, data_dir: Any, state: State) -> dict[str, Any]:
     }
 
 
-def alerts(store: Any, data_dir: Any, state: State) -> list[dict[str, Any]]:
+def alerts(store: PITStore, data_dir: Path, state: State) -> list[dict[str, Any]]:
     """Items for the portfolio checks: broken reasons first, then reviews that are due."""
     out = []
     for e in (status(store, state, e) for e in load(data_dir) if not e["closed"]):

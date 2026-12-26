@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import json
 import math
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +34,7 @@ import numpy as np
 import polars as pl
 
 from learntrade.core.types import InstrumentId
+from learntrade.data.store import PITStore, by_stock
 from learntrade.quant.zones import HORIZON_DAYS, HORIZONS, clean_bars, state_arrays, zone_arrays
 
 RULES = {
@@ -53,7 +54,7 @@ def _cache_path(data_dir: Path, mic: str) -> Path:
     return Path(data_dir) / f"zone_stats_{mic}.json"
 
 
-def collect(store: Any, mic: str, now: datetime, since: datetime | None = None) -> pl.DataFrame:
+def collect(store: PITStore, mic: str, now: datetime, since: datetime | None = None) -> pl.DataFrame:
     """One row per stock-day: date, horizon states and forward excess returns for each horizon."""
     members = [str(i) for i in store.get_model_union(mic, now)]
     since = since or now - timedelta(days=366 * 9)
@@ -68,8 +69,7 @@ def collect(store: Any, mic: str, now: datetime, since: datetime | None = None) 
         if not b.is_empty():
             bench = b.select(["event_time", pl.col("close").alias("_bm")])
     frames = []
-    for key, g in bars.group_by("instrument_id", maintain_order=True):
-        iid = str(key[0] if isinstance(key, tuple) else key)
+    for iid, g in by_stock(bars).items():
         g = clean_bars(g)
         if g.height < 260:
             continue
@@ -79,10 +79,8 @@ def collect(store: Any, mic: str, now: datetime, since: datetime | None = None) 
         cols: dict[str, Any] = {"date": g["event_time"].to_numpy(), "close": z["close"]}
         keep = (idx % SAMPLE_EVERY == 0)
         c = z["close"]
-        if bench is not None:
-            j = g.select("event_time").join(bench, on="event_time", how="left")["_bm"].to_numpy().astype(float)
-        else:
-            j = None
+        j = None if bench is None else (
+            g.select("event_time").join(bench, on="event_time", how="left")["_bm"].to_numpy().astype(float))
         for h in HORIZONS:
             days = HORIZON_DAYS[h]
             fwd = np.full(n, np.nan)
@@ -139,10 +137,10 @@ def _rule_stats(df: pl.DataFrame, horizon: str, state: str, side: str) -> dict[s
     }
 
 
-def run(store: Any, mic: str, data_dir: Path, now: datetime | None = None,
+def run(store: PITStore, mic: str, data_dir: Path, now: datetime | None = None,
         since: datetime | None = None) -> dict[str, Any]:
     """Test every rule and save the result next to the data."""
-    now = now or datetime.now(tz=timezone.utc)
+    now = now or datetime.now(tz=UTC)
     df = collect(store, mic, now, since)
     if df.is_empty():
         raise ValueError(f"No price history to test the zones on for {mic}. Pull prices first.")

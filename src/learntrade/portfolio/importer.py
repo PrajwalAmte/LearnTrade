@@ -21,7 +21,6 @@ import csv
 import io
 import re
 from dataclasses import asdict, dataclass, field
-from pathlib import Path
 from typing import Any
 
 # role -> header names (lower-case, punctuation removed) that mean it
@@ -152,7 +151,7 @@ def parse_holdings(data: bytes, filename: str) -> ImportResult:
         out.columns[sheet] = {role: str(header[c]) for role, c in roles.items()}
         blank_run = 0
         for j, cells in enumerate(rows[header_at + 1:], start=header_at + 2):
-            get = lambda role: cells[roles[role]] if role in roles and roles[role] < len(cells) else None
+            get = {role: cells[c] for role, c in roles.items() if c < len(cells)}.get
             ident = [str(get(k)).strip() for k in _REQUIRED_ANY_ID if get(k) not in (None, "")]
             qty = _num(get("quantity"))
             if not ident:
@@ -185,7 +184,3 @@ def parse_holdings(data: bytes, filename: str) -> ImportResult:
                 h.isin = None
             out.holdings.append(h)
     return out
-
-
-def parse_file(path: Path) -> ImportResult:
-    return parse_holdings(Path(path).read_bytes(), Path(path).name)

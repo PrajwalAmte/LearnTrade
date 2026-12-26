@@ -1,1 +1,1 @@
-"""learntrade.api"""
+"""The web page and its server."""

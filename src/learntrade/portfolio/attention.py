@@ -78,5 +78,3 @@ def attention(checked: dict[str, Any], analysis: dict[str, Any] | None,
         "out_of_date": [i.get("short") or i["message"] for i in items if i["rule"] in _OUT_OF_DATE],
     }
 
-
-__all__ = ["attention"]

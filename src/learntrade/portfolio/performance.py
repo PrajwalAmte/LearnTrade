@@ -19,18 +19,18 @@ from typing import Any
 import httpx
 
 from learntrade.core.types import InstrumentId
+from learntrade.data.store import PITStore
 from learntrade.portfolio.book import load_holdings, load_trades, parse_mfapi, portfolio_dir
 from learntrade.portfolio.ledger import assign_ids, trade_day
 from learntrade.portfolio.resolve import Resolver
 from learntrade.portfolio.state import NIFTY50, NIFTY500, Series, State
 
 logger = logging.getLogger(__name__)
-UTC = UTC
 _MFAPI = "https://api.mfapi.in/mf/{code}"
 _BENCHMARKS = {NIFTY50: "Nifty 50", NIFTY500: "Nifty 500"}
 
 
-def fetch_history(store: Any, data_dir: Path, extra_ids: set[str] | None = None,
+def fetch_history(store: PITStore, data_dir: Path, extra_ids: set[str] | None = None,
                   offline: bool = False) -> dict[str, str]:
     """
     Prices, NAVs, splits and dividends back to the first trade, for everything ever held, plus
@@ -64,7 +64,7 @@ def fetch_history(store: Any, data_dir: Path, extra_ids: set[str] | None = None,
                 obs = list(yp.fetch(FetchRequest("bars_daily", since, now,
                                                  instruments={InstrumentId(iid)})))
                 if iid not in _BENCHMARKS:
-                    store.ingest(list(yp._fetch_splits(InstrumentId(iid))))
+                    store.ingest(list(yp.corporate_actions(InstrumentId(iid))))
             if not any(o.kind == "bar" for o in obs):
                 problems[iid] = "no price history found"
             store.ingest(obs, replace=True)

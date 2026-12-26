@@ -1,547 +1,303 @@
 """
-Walk-forward training pipeline.
+Training and testing one model for one market and horizon.
 
-Fetches bars → computes features → computes labels → purged walk-forward CV →
-calibrates OOF probabilities → retrains on full data → saves artifacts.
+1. Build the data: each stock's indicators on each past day, and what it returned afterwards compared
+   with the market index.
+2. Keep the most recent days aside as a final test.
+3. Walk forward through the rest: learn from earlier days, score later ones.
+4. Learn how often each score came true, so it can be shown as a probability.
+5. Score the final test once, then fit on everything and save the model with a report.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import polars as pl
 
+from learntrade.core.errors import friendly_error
 from learntrade.core.types import InstrumentId
-from learntrade.data.store.pit import PITStore
-from learntrade.features.price_volume import PriceVolumeFeatureSet, default_feature_set
+from learntrade.data.store import PITStore
+from learntrade.data.universe import membership_filter
+from learntrade.features.price_volume import FeatureSet, default_feature_set
 from learntrade.markets.loader import get_pack
-from learntrade.quant.calibration.isotonic import IsotonicCalibrator
-from learntrade.quant.calibration.metrics import CalibrationReport, compute_calibration_report
-from learntrade.quant.models.lgbm_rank import LGBMRankModel
-from learntrade.quant.models.ridge import RidgeReturnModel
-from learntrade.quant.targets.horizon import get_horizon
-from learntrade.quant.targets.labels import (
-    compute_benchmark_returns,
-    compute_forward_returns,
-    merge_features_labels,
+from learntrade.quant import model_files
+from learntrade.quant.calibration import IsotonicCalibrator, calibration_report
+from learntrade.quant.horizons import get_horizon
+from learntrade.quant.labels import benchmark_returns, forward_returns
+from learntrade.quant.models import Model, RidgeReturnModel
+from learntrade.quant.validation import (
+    PurgedWalkForwardCV,
+    confidence_range,
+    rank_ic_by_date,
+    t_stat,
 )
-from learntrade.quant.validation.metrics import (
-    ICResult, block_bootstrap_ci, ic_by_date, ic_tstat, ic_tstat_overlap,
-)
-from learntrade.quant.validation.walk_forward import PurgedWalkForwardCV
 
 logger = logging.getLogger(__name__)
 
 
 @dataclass
-class FoldResult:
-    fold_id: int
-    train_start: str
-    train_end: str
-    test_start: str
-    test_end: str
-    ic: float
-    n_test: int
+class Dataset:
+    """What the models learn from. Building it is slow, so several models can share one."""
+
+    rows: pl.DataFrame              # per stock and day: event_time, instrument_id, features, label
+    columns: list[str]              # the feature columns
+    feature_set: str
+    benchmark_id: str | None        # None: labels are plain returns, not returns above an index
+    n_instruments: int
+    membership: dict[str, Any]
+    fundamentals: dict[str, Any]
 
 
 @dataclass
 class TrainingResult:
-    horizon: str
-    market: str
-    model_id: str
-    feature_set_version: str
-    fold_results: list[FoldResult]
-    calibration: CalibrationReport | None
-    ic_result: ICResult
-    model_path: str | None = None
-    calibrator_path: str | None = None
-    benchmark_id: str | None = None   # None means labels are RAW returns, not excess
-    report: dict[str, Any] = field(default_factory=dict)
-    report_path: str | None = None
+    report: dict[str, Any]
+    model_path: Path
 
     def summary(self) -> str:
-        ic = self.ic_result
-        bm = f" vs {self.benchmark_id}" if self.benchmark_id else " (raw return, no benchmark)"
-        return (
-            f"{self.market} {self.horizon}{bm} | model={self.model_id} | "
-            f"IC={ic.ic_mean:.4f} RankIC={ic.rank_ic_mean:.4f} "
-            f"t={ic.ic_tstat:.2f} hit={ic.hit_rate:.0%} n={ic.n_periods}"
-        )
+        r, cv = self.report, self.report["cv"]
+        against = f"vs {r['benchmark_id']}" if r["benchmark_id"] else "(raw return, no benchmark)"
+        t = cv["tstat_overlap_adjusted"]
+        return (f"{r['market']} {r['horizon']} {against} | model={r['model_id']} | "
+                f"RankIC={cv['rank_ic_mean']:.4f} t={'n/a' if t is None else f'{t:.2f}'} "
+                f"hit={cv['hit_rate']:.0%} n={cv['n_days']}")
 
 
 class QuantTrainer:
-    """
-    Walk-forward training for a single horizon and model type.
-    """
-
     def __init__(
         self,
         store: PITStore,
         horizon_id: str,
-        model_class: type = RidgeReturnModel,
+        model_class: type[Model] = RidgeReturnModel,
         n_splits: int = 5,
         embargo_bars: int = 20,
         min_train_bars: int = 252,
-        artifacts_dir: Path | None = None,
+        artifacts_dir: Path = Path("data/models"),
         holdout_days: int = 0,
         features: str = "auto",
         only: set[str] | None = None,
     ) -> None:
-        """``features``: "auto" (financials when stored), "price" or "price+fund".
-        ``only``: restrict training to these symbols (e.g. one size group of the list)."""
+        """``holdout_days``: how many of the latest trading days to keep as the final test.
+        ``features``: "auto" (company financials when stored), "price" or "price+fund".
+        ``only``: learn from these symbols only (e.g. one size group of the list)."""
         self._store = store
         self._horizon = get_horizon(horizon_id)
         self._model_class = model_class
-        self._cv = PurgedWalkForwardCV(n_splits=n_splits, embargo_bars=embargo_bars,
-                                       min_train_bars=min_train_bars)
-        self._artifacts_dir = artifacts_dir or Path("data/models")
+        self._cv = PurgedWalkForwardCV(n_splits, embargo_bars, min_train_bars)
+        self._artifacts_dir = artifacts_dir
         self._holdout_days = holdout_days
-        self._membership: dict[str, Any] = {}
-        self._fundamentals_info: dict[str, Any] = {"used": False}
         self._feature_choice = features
-        self._only = {s.split(":")[-1].upper() for s in only} if only else None
-        self._features = default_feature_set(store)
+        self._only = {_symbol(s) for s in only} if only else None
 
-    def _build_dataset(
-        self, market: str, since: datetime, until: datetime
-    ) -> tuple[pl.DataFrame, list[str], str | None, int]:
-        """Features + labels for the whole period. Returns (merged, feat_cols, benchmark_id, n_instruments)."""
-        # The feature set depends on what this market has stored (e.g. company financials).
-        if self._feature_choice == "auto":
-            self._features = default_feature_set(self._store, market)
-        else:
-            self._features = PriceVolumeFeatureSet(fundamentals=self._feature_choice == "price+fund")
-        logger.info(
-            "Training %s for %s [%s → %s]",
-            self._horizon.id, market, since.date(), until.date(),
-        )
+    # ── The data ──
 
-        # Universe: check at until first; fall back to now() (supports historical training)
-        from learntrade.core.clock import now as _now
-        from learntrade.data.universe import membership_filter
-        # The model learns from the market's MODEL universe (e.g. the Nifty 500) when there is
-        # one, else from the user's list. Either way it is cross-sectionally normalised against
-        # that whole group, which is what lets any stock be scored against the market.
-        history = self._store.get_model_history(market, until)
-        if not history:
-            history = self._store.get_model_history(market, _now())
-        instruments = self._store.get_model_union(market, until) or \
-            self._store.get_model_union(market, _now())
-        if self._only is not None:
-            instruments = [i for i in instruments if str(i).split(":")[-1].upper() in self._only]
-            history = [(at, [m for m in mem if m.split(":")[-1].upper() in self._only])
-                       for at, mem in history]
-        if not instruments:
-            raise ValueError(f"No universe for {market}. Import instruments first.")
-        logger.info("Universe: %d instruments across %d snapshot(s)", len(instruments), len(history))
+    def build_dataset(self, market: str, since: datetime, until: datetime) -> Dataset:
+        store, days = self._store, self._horizon.forward_days
+        features = (default_feature_set(store, market) if self._feature_choice == "auto"
+                    else FeatureSet(fundamentals=self._feature_choice == "price+fund"))
+        instruments, history = self._members(market, until)
 
-        feature_df = self._features.compute_history(instruments, since, until, self._store)
-        if feature_df.is_empty():
-            raise ValueError("No feature data. Run data pull first.")
+        feature_rows = features.history(instruments, since, until, store)
+        bars = store.query_bars(instruments, as_of=until, since=since)
+        if feature_rows.is_empty() or bars.is_empty():
+            raise ValueError("No prices are stored for these stocks. Run `learntrade data pull` first.")
 
-        bars = self._store.query_bars(instruments, as_of=until, since=since)
-        if bars.is_empty():
-            raise ValueError("No bars in PIT store. Run data pull first.")
+        # Learn the return ABOVE the market index where its prices are stored. A stock that only rose
+        # with everything else says nothing about picking stocks.
+        benchmark_id, benchmark = self._benchmark(market, since, until)
+        rows = feature_rows.join(forward_returns(bars, days, benchmark),
+                                 on=["instrument_id", "event_time"], how="inner")
+        if rows.is_empty():
+            raise ValueError("Not enough price history: no forecast window has finished yet.")
 
-        # Label the target as excess return over the market's benchmark when
-        # one is configured, instead of always using the instrument's raw
-        # return. A model that is "right" only because the whole market
-        # moved that way isn't adding anything — excess return is what the
-        # quant engine is actually supposed to predict (see README "Quant
-        # engine" / HorizonSpec.benchmark).
-        benchmark_id = self._horizon.benchmark
-        if benchmark_id is None:
-            try:
-                benchmark_id = get_pack(market).benchmark
-            except Exception:
-                benchmark_id = None
-
-        benchmark_col = None
-        if benchmark_id:
-            bench_bars = self._store.query_bars(
-                [InstrumentId(benchmark_id)], as_of=until, since=since
-            )
-            bench_fwd = compute_benchmark_returns(
-                bench_bars, benchmark_id, self._horizon.forward_days
-            )
-            if not bench_fwd.is_empty():
-                bars = bars.join(
-                    bench_fwd.rename({"benchmark_return": "benchmark_fwd_return"}),
-                    on="event_time", how="left",
-                )
-                benchmark_col = "benchmark_fwd_return"
-            else:
-                logger.warning(
-                    "Benchmark %s has no bars in the PIT store — training on "
-                    "RAW returns, not excess return. Run `learntrade data pull` "
-                    "with the benchmark in the universe to fix this.",
-                    benchmark_id,
-                )
-                benchmark_id = None
-
-        labels_df = compute_forward_returns(
-            bars, self._horizon.forward_days, benchmark_col=benchmark_col
-        )
-        merged = merge_features_labels(feature_df, labels_df)
-        if merged.is_empty():
-            raise ValueError("No rows after merging features and labels.")
-
-        # Survivorship: when membership history exists, keep each row only if the stock was in
-        # the universe on that date (instead of treating today's list as the list for all time).
-        merged, mem = membership_filter(merged, history, market)
-        have_bars = {str(i).split(":")[-1].upper() for i in bars["instrument_id"].unique().to_list()}
-        listed = {str(i).split(":")[-1].upper() for i in instruments}
-        mem["coverage"] = len(listed & have_bars) / max(len(listed), 1)
-        mem["missing_symbols"] = sorted(listed - have_bars)[:25]
-        self._membership = mem
-        self._fundamentals_info = {"used": False}
-        if self._features.fundamentals and "earnings_yield" in merged.columns and len(merged):
-            cov = 1.0 - merged["earnings_yield"].null_count() / len(merged)
-            self._fundamentals_info = {"used": True, "coverage": round(float(cov), 3)}
-        if merged.is_empty():
+        # Use each stock only on days it was in the list, not today's members for all of history.
+        rows, membership = membership_filter(rows, history)
+        if rows.is_empty():
             raise ValueError("No rows left after applying membership dates.")
+        priced = {_symbol(i) for i in bars["instrument_id"].unique()}
+        listed = {_symbol(i) for i in instruments}
+        membership["coverage"] = len(listed & priced) / len(listed)
+        membership["missing_symbols"] = sorted(listed - priced)[:25]
 
-        logger.info("Dataset: %d rows, features=%s", len(merged), self._features.feature_names[:3])
+        fundamentals: dict[str, Any] = {"used": features.fundamentals}
+        if features.fundamentals:
+            known = 1.0 - rows["earnings_yield"].null_count() / rows.height
+            fundamentals["coverage"] = round(known, 3)
+        return Dataset(rows, features.columns, features.id, benchmark_id, len(instruments),
+                       membership, fundamentals)
 
-        feat_cols = [c for c in self._features.feature_names if c in merged.columns]
-        return merged, feat_cols, benchmark_id, len(instruments)
+    def _members(self, market: str, until: datetime) -> tuple[list[InstrumentId], list]:
+        """Every stock the market's model may learn from, and who was in the list on which date."""
+        history = self._store.get_model_history(market, until)
+        if not history:                     # a list saved today, used to train on an earlier period
+            until = datetime.now(tz=UTC)
+            history = self._store.get_model_history(market, until)
+        instruments = self._store.get_model_union(market, until)
+        if self._only is not None:
+            instruments = [i for i in instruments if _symbol(i) in self._only]
+            history = [(at, [m for m in members if _symbol(m) in self._only]) for at, members in history]
+        if not instruments:
+            raise ValueError(f"No stock list for {market}. Import one first.")
+        return instruments, history
 
-    def _split_holdout(self, full: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataFrame | None]:
+    def _benchmark(self, market: str, since: datetime,
+                   until: datetime) -> tuple[str | None, pl.DataFrame | None]:
+        name = get_pack(market).benchmark
+        if not name:
+            return None, None
+        bars = self._store.query_bars([InstrumentId(name)], as_of=until, since=since)
+        returns = benchmark_returns(bars, self._horizon.forward_days)
+        if returns.is_empty():
+            logger.warning("No prices for the index %s: learning plain returns instead of returns "
+                           "above the index. `learntrade data pull` downloads it.", name)
+            return None, None
+        return name, returns
+
+    def _split_holdout(self, rows: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataFrame | None]:
         """
-        Reserve the most recent ``holdout_days`` trading dates as a final test set.
+        (rows to learn from, the most recent ``holdout_days`` trading days or None).
 
-        Rows whose forward-return window reaches into the holdout are purged from the
-        development set (a gap of ``forward_days`` trading dates), so nothing the model
-        trains on or is tuned on overlaps the holdout outcomes.
-        """
-        fwd = self._horizon.forward_days
-        uniq = full["event_time"].unique().sort().to_list()
-        need = self._holdout_days + fwd + self._cv.min_train_bars + 60
-        if len(uniq) < need:
-            logger.warning(
-                "Holdout skipped: need ~%d trading dates of history, have %d.", need, len(uniq)
-            )
-            return full, None
-        hold_start = uniq[-self._holdout_days]
-        dev_end = uniq[len(uniq) - self._holdout_days - 1 - fwd]
-        dev = full.filter(pl.col("event_time") <= dev_end)
-        hold = full.filter(pl.col("event_time") >= hold_start)
-        logger.info(
-            "Holdout: %d rows from %s (development ends %s, %d-day purge)",
-            hold.height, str(hold_start)[:10], str(dev_end)[:10], fwd,
-        )
-        return dev, hold
-
-    def build_dataset(self, market: str, since: datetime, until: datetime) -> dict[str, Any]:
-        """Build features + labels once, to share across several models (see run_evaluation)."""
-        merged, feat_cols, bm, n_inst = self._build_dataset(market, since, until)
-        return {"merged": merged, "feat_cols": feat_cols, "benchmark_id": bm, "n_instruments": n_inst,
-                "features": self._features, "membership": self._membership,
-                "fundamentals_info": self._fundamentals_info}
-
-    def holdout_signals(
-        self, market: str, since: datetime, until: datetime, signal: str = "model",
-        dataset: dict[str, Any] | None = None,
-    ) -> tuple[pl.DataFrame, pl.DataFrame, int]:
-        """
-        Out-of-sample signals for the reserved holdout dates.
-
-        ``signal="model"``: fit on the development period ONLY, then score the holdout.
-        ``signal="momentum"``: the 20-day-return baseline (no fitting at all).
-        Returns (signals[date, instrument_id, signal], holdout_rows_with_labels, n_instruments).
+        Days whose outcome window reaches into the final test are dropped, so nothing the model
+        learns from overlaps it.
         """
         if self._holdout_days <= 0:
-            raise ValueError("holdout_days must be > 0 for an out-of-sample evaluation")
-        if dataset is None:
-            dataset = self.build_dataset(market, since, until)
-        else:
-            self._features, self._membership = dataset["features"], dataset["membership"]
-        merged, feat_cols, n_inst = dataset["merged"], dataset["feat_cols"], dataset["n_instruments"]
-        dev, hold = self._split_holdout(merged)
-        if hold is None or hold.is_empty():
-            raise ValueError("Not enough history to reserve a holdout. Pull more data first.")
-        if signal == "momentum":
-            col = "ret_20d" if "ret_20d" in hold.columns else feat_cols[0]
-            scores = hold[col].fill_null(0.0).to_numpy()
-        else:
-            is_ranker = issubclass(self._model_class, LGBMRankModel)
-            m = self._model_class(horizon=self._horizon.id, feature_set_version=self._features.id)
-            if is_ranker:
-                m.fit(dev.select(feat_cols), dev["label"], dates=dev["event_time"])
-            else:
-                m.fit(dev.select(feat_cols), dev["label"])
-            iids = [
-                InstrumentId(r) if ":" in str(r) else InstrumentId(f"{market}:{r}")
-                for r in hold["instrument_id"].to_list()
-            ]
-            fcs = m.predict_distribution(hold.select(feat_cols), iids, until)
-            if len(fcs) != hold.height:
-                raise ValueError("Model dropped rows while scoring the holdout")
-            scores = np.array([f.expected_return for f in fcs])
-        sigs = pl.DataFrame({
-            "date": hold["event_time"], "instrument_id": hold["instrument_id"], "signal": scores,
-        }).drop_nulls()
-        return sigs, hold, n_inst
+            return rows, None
+        gap = self._horizon.forward_days
+        dates = rows["event_time"].unique().sort()
+        need = self._holdout_days + gap + self._cv.min_train_bars + 60
+        if len(dates) < need:
+            logger.warning("No final test: it needs about %d trading days of history, and there are %d.",
+                           need, len(dates))
+            return rows, None
+        return (rows.filter(pl.col("event_time") <= dates[-self._holdout_days - 1 - gap]),
+                rows.filter(pl.col("event_time") >= dates[-self._holdout_days]))
 
-    def train(
-        self,
-        market: str,
-        since: datetime,
-        until: datetime,
-        dataset: dict[str, Any] | None = None,
-    ) -> TrainingResult:
-        if dataset is None:
-            merged, feat_cols, benchmark_id, n_instruments = self._build_dataset(market, since, until)
-        else:      # shared with other models (see backtest.sweep)
-            self._features, self._membership = dataset["features"], dataset["membership"]
-            self._fundamentals_info = dataset.get("fundamentals_info", {"used": False})
-            merged, feat_cols = dataset["merged"], dataset["feat_cols"]
-            benchmark_id, n_instruments = dataset["benchmark_id"], dataset["n_instruments"]
-        full = merged
-        holdout_df: pl.DataFrame | None = None
-        if self._holdout_days > 0:
-            merged, holdout_df = self._split_holdout(full)
+    # ── Fitting and scoring ──
 
+    def _fit(self, data: Dataset, rows: pl.DataFrame) -> Model:
+        model = self._model_class(horizon=self._horizon.id, feature_set_version=data.feature_set)
+        model.fit(rows.select(data.columns), rows["label"], dates=rows["event_time"])
+        return model
 
-        X = merged.select(feat_cols)
-        y = merged["label"]
-        dates = merged["event_time"]
+    @staticmethod
+    def _score(model: Model, data: Dataset, rows: pl.DataFrame, as_of: datetime) -> np.ndarray:
+        ids = [InstrumentId(i) for i in rows["instrument_id"]]
+        forecasts = model.predict_distribution(rows.select(data.columns), ids, as_of)
+        if len(forecasts) != rows.height:       # pairing scores with the wrong outcomes would follow
+            raise ValueError(f"model returned {len(forecasts)} forecasts for {rows.height} rows")
+        return np.array([f.expected_return for f in forecasts])
 
-        fold_results: list[FoldResult] = []
-        all_oof_scores: list[float] = []
-        all_oof_labels: list[float] = []
-        all_daily_ic: list[float] = []
-        all_daily_rank_ic: list[float] = []
-        is_ranker = issubclass(self._model_class, LGBMRankModel)
+    def train(self, market: str, since: datetime, until: datetime,
+              dataset: Dataset | None = None) -> TrainingResult:
+        data = dataset or self.build_dataset(market, since, until)
+        develop, final = self._split_holdout(data.rows)
 
-        last_fold_error: Exception | None = None
-        for fold in self._cv.split(dates, self._horizon.forward_days):
-            X_tr, y_tr = X[fold.train_indices], y[fold.train_indices]
-            X_te, y_te = X[fold.test_indices], y[fold.test_indices]
-            dates_tr = dates[fold.train_indices]
-            dates_te_arr = dates[fold.test_indices].to_numpy()
+        scores, labels, daily_ic, folds = self._cross_validate(data, develop, until)
+        calibrator = IsotonicCalibrator()
+        calibrator.fit(scores, labels)
+        quality = calibration_report(calibrator.transform(scores), labels)
+        final_test = None if final is None else self._final_test(data, develop, final, calibrator, until)
 
-            model = self._model_class(
-                horizon=self._horizon.id,
-                feature_set_version=self._features.id,
-            )
-            try:
-                if is_ranker:
-                    model.fit(X_tr, y_tr, dates=dates_tr)
-                else:
-                    model.fit(X_tr, y_tr)
-                iids_te = [
-                    InstrumentId(r) if ":" in str(r) else InstrumentId(f"{market}:{r}")
-                    for r in merged["instrument_id"][fold.test_indices].to_list()
-                ]
-                forecasts = model.predict_distribution(X_te, iids_te, until)
-                if len(forecasts) != len(fold.test_indices):
-                    # Truncating would pair every later score with the wrong outcome.
-                    raise ValueError(
-                        f"model returned {len(forecasts)} forecasts for "
-                        f"{len(fold.test_indices)} test rows")
-                oof_s = np.array([f.expected_return for f in forecasts])
-                oof_l = y_te.to_numpy()
-                oof_dates = dates_te_arr
-
-                # Per-date IC/Rank-IC, not one correlation pooled across every
-                # (date, instrument) row in the fold — see ic_by_date().
-                per_date = ic_by_date(oof_dates, oof_s, oof_l)
-                fold_ic = float(np.mean(per_date["ic"])) if len(per_date["ic"]) else float("nan")
-                fold_rank_ic = (
-                    float(np.mean(per_date["rank_ic"])) if len(per_date["rank_ic"]) else float("nan")
-                )
-                fold_results.append(FoldResult(
-                    fold_id=fold.fold_id,
-                    train_start=fold.train_start, train_end=fold.train_end,
-                    test_start=fold.test_start, test_end=fold.test_end,
-                    ic=fold_rank_ic if not np.isnan(fold_rank_ic) else 0.0,
-                    n_test=len(fold.test_indices),
-                ))
-                all_oof_scores.extend(oof_s.tolist())
-                all_oof_labels.extend(oof_l.tolist())
-                all_daily_ic.extend(per_date["ic"].tolist())
-                all_daily_rank_ic.extend(per_date["rank_ic"].tolist())
-                logger.info(
-                    "  Fold %d: IC=%.4f RankIC=%.4f n_test=%d n_days=%d",
-                    fold.fold_id, fold_ic, fold_rank_ic, len(fold.test_indices),
-                    len(per_date["rank_ic"]),
-                )
-            except Exception as exc:
-                last_fold_error = exc
-                logger.warning("  Fold %d failed: %s", fold.fold_id, exc)
-
-        if fold_results and len(fold_results) < self._cv.n_splits:
-            logger.warning(
-                "Only %d of %d cross-validation folds had enough history; the test statistics "
-                "rest on fewer periods than configured.", len(fold_results), self._cv.n_splits)
-        if not fold_results:
-            from learntrade.core.errors import friendly_error
-            why = f" {friendly_error(last_fold_error)}" if last_fold_error else ""
-            raise ValueError(f"All CV folds failed.{why}")
-        if not all_daily_rank_ic:
-            raise ValueError(
-                "No fold produced a usable per-date IC (every test date had "
-                "fewer than 5 instruments or all-NaN forecasts)."
-            )
-
-        ic_daily_arr = np.array(all_daily_ic)
-        rank_ic_daily_arr = np.array(all_daily_rank_ic)
-        fwd_days = self._horizon.forward_days
-        t_naive = ic_tstat(rank_ic_daily_arr) if len(rank_ic_daily_arr) > 1 else float("nan")
-        t_adj = ic_tstat_overlap(rank_ic_daily_arr, fwd_days)
-        ic_result = ICResult(
-            ic_mean=float(np.mean(ic_daily_arr)) if len(ic_daily_arr) else float("nan"),
-            ic_std=float(np.std(rank_ic_daily_arr, ddof=1)) if len(rank_ic_daily_arr) > 1 else 0.0,
-            # Overlap-adjusted: consecutive daily ICs share most of their outcome window.
-            ic_tstat=0.0 if np.isnan(t_adj) else t_adj,
-            rank_ic_mean=float(np.mean(rank_ic_daily_arr)),
-            hit_rate=float(np.mean(rank_ic_daily_arr > 0)),
-            n_periods=len(rank_ic_daily_arr),
-        )
-        ic_ci = (
-            block_bootstrap_ci(rank_ic_daily_arr, min_block=fwd_days) if len(rank_ic_daily_arr) > 2
-            else (float("nan"), float("nan"))
-        )
-        logger.info("IC summary: %s (95%% CI on Rank IC: %s)", ic_result, ic_ci)
-
-        calibration = None
-        calibrator = None
-        if all_oof_scores:
-            oof_s_arr = np.array(all_oof_scores)
-            oof_l_arr = np.array(all_oof_labels)
-            calibrator = IsotonicCalibrator()
-            calibrator.fit(oof_s_arr, oof_l_arr)
-            cal_p = calibrator.transform(oof_s_arr)
-            calibration = compute_calibration_report(cal_p, oof_l_arr)
-
-        # Final untouched test: a model fit on the development period only, scored once
-        # on the reserved most-recent dates. Never used to pick anything.
-        holdout_metrics: dict[str, Any] | None = None
-        if holdout_df is not None and holdout_df.height:
-            holdout_metrics = self._score_holdout(
-                X, y, dates, holdout_df, feat_cols, calibrator, market, until, is_ranker, fwd_days
-            )
-
-        # Retrain on ALL data (development + holdout) for live use
-        final_model = self._model_class(
-            horizon=self._horizon.id, feature_set_version=self._features.id
-        )
-        X_all = full.select(feat_cols)
-        if is_ranker:
-            final_model.fit(X_all, full["label"], dates=full["event_time"])
-        else:
-            final_model.fit(X_all, full["label"])
+        model = self._fit(data, data.rows)
         self._artifacts_dir.mkdir(parents=True, exist_ok=True)
-        model_path = str(
-            self._artifacts_dir / f"{market}_{self._horizon.id}_{final_model.id}.pkl"
-        )
-        final_model.save(model_path)
+        files = model_files.paths(self._artifacts_dir, market, self._horizon.id, model.id)
+        model.save(str(files.model))
+        calibrator.save(str(files.calibrator))
 
-        cal_path = None
-        if calibrator:
-            cal_path = str(self._artifacts_dir / f"{market}_{self._horizon.id}_{final_model.id}_calibrator.pkl")
-            calibrator.save(cal_path)
-
+        dates = data.rows["event_time"]
         report: dict[str, Any] = {
-            "trained_at": datetime.now(tz=timezone.utc).isoformat(timespec="seconds"),
-            "market": market, "horizon": self._horizon.id,
-            "model_id": final_model.id, "feature_set_version": self._features.id,
-            "benchmark_id": benchmark_id,
-            "label_type": "excess" if benchmark_id else "raw",
-            "n_rows": int(full.height), "n_instruments": int(full["instrument_id"].n_unique()),
-            "n_days": int(full["event_time"].n_unique()),
-            "data_start": str(full["event_time"].min())[:10],
-            "data_end": str(full["event_time"].max())[:10],
-            "membership": self._membership,
-            "fundamentals": self._fundamentals_info,
-            "survivorship_note": None,   # derived from `membership` by reliability.assess_reliability
-            "cv": {
-                "rank_ic_mean": ic_result.rank_ic_mean,
-                "rank_ic_ci": [float(ic_ci[0]), float(ic_ci[1])],
-                "tstat_naive": None if np.isnan(t_naive) else float(t_naive),
-                "tstat_overlap_adjusted": None if np.isnan(t_adj) else float(t_adj),
-                "hit_rate": ic_result.hit_rate,
-                "n_days": ic_result.n_periods, "n_folds": len(fold_results),
-                "n_folds_requested": self._cv.n_splits,
-            },
-            "calibration": None if calibration is None else {
-                "brier_score": calibration.brier_score, "roc_auc": calibration.roc_auc,
-                "directional_accuracy": calibration.directional_accuracy,
-                "n_samples": calibration.n_samples,
-            },
-            "holdout": holdout_metrics,
+            "trained_at": datetime.now(tz=UTC).isoformat(timespec="seconds"),
+            "market": market, "horizon": self._horizon.id, "model_id": model.id,
+            "feature_set_version": data.feature_set, "benchmark_id": data.benchmark_id,
+            "label_type": "excess" if data.benchmark_id else "raw",
+            "n_rows": data.rows.height, "n_instruments": data.rows["instrument_id"].n_unique(),
+            "n_days": dates.n_unique(),
+            "data_start": str(dates.min())[:10], "data_end": str(dates.max())[:10],
+            "membership": data.membership, "fundamentals": data.fundamentals,
+            "cv": {**self._measure(daily_ic), "n_folds": folds, "n_folds_requested": self._cv.n_splits},
+            "calibration": {
+                "brier_score": quality.brier_score, "roc_auc": quality.roc_auc,
+                "directional_accuracy": quality.directional_accuracy, "n_samples": quality.n_samples},
+            "holdout": final_test,
         }
-        report_path = str(
-            self._artifacts_dir / f"{market}_{self._horizon.id}_{final_model.id}_report.json"
-        )
-        Path(report_path).write_text(json.dumps(report, indent=2, default=str))
+        files.report.write_text(json.dumps(report, indent=2, default=str))
+        return TrainingResult(report, files.model)
 
-        return TrainingResult(
-            horizon=self._horizon.id,
-            market=market,
-            model_id=final_model.id,
-            feature_set_version=self._features.id,
-            fold_results=fold_results,
-            calibration=calibration,
-            ic_result=ic_result,
-            model_path=model_path,
-            calibrator_path=cal_path,
-            benchmark_id=benchmark_id,
-            report=report,
-            report_path=report_path,
-        )
+    def _measure(self, daily_ic: np.ndarray) -> dict[str, Any]:
+        """The figures quoted for a test period: average skill, its range and its significance."""
+        days = self._horizon.forward_days
+        t = t_stat(daily_ic, days)
+        return {"rank_ic_mean": float(np.mean(daily_ic)),
+                "rank_ic_ci": list(confidence_range(daily_ic, min_block=days)),
+                "tstat_overlap_adjusted": None if np.isnan(t) else t,
+                "hit_rate": float(np.mean(daily_ic > 0)), "n_days": len(daily_ic)}
 
-    def _score_holdout(
-        self, X: pl.DataFrame, y: pl.Series, dates: pl.Series, holdout_df: pl.DataFrame,
-        feat_cols: list[str], calibrator: Any, market: str, until: datetime,
-        is_ranker: bool, fwd_days: int,
-    ) -> dict[str, Any] | None:
+    def _cross_validate(self, data: Dataset, rows: pl.DataFrame, until: datetime,
+                        ) -> tuple[np.ndarray, np.ndarray, np.ndarray, int]:
+        """Scores for days the model had not seen: (scores, outcomes, daily rank ICs, test periods)."""
+        scores, labels, daily = [], [], []
+        error: Exception | None = None
+        for fold in self._cv.split(rows["event_time"], self._horizon.forward_days):
+            test = rows[fold.test_indices]
+            try:
+                got = self._score(self._fit(data, rows[fold.train_indices]), data, test, until)
+            except Exception as exc:
+                error = exc
+                logger.warning("Test period %d failed: %s", fold.fold_id, exc)
+                continue
+            outcome = test["label"].to_numpy()
+            scores.append(got)
+            labels.append(outcome)
+            daily.append(rank_ic_by_date(test["event_time"].to_numpy(), got, outcome))
+        if not scores:
+            raise ValueError("All CV folds failed. "
+                             + (friendly_error(error) if error else "There is not enough history."))
+        if len(scores) < self._cv.n_splits:
+            logger.warning("Only %d of %d test periods had enough history.", len(scores), self._cv.n_splits)
+        all_daily = np.concatenate(daily)
+        if not len(all_daily):
+            raise ValueError("No test day had at least 5 stocks to compare. Add more stocks to the list.")
+        return np.concatenate(scores), np.concatenate(labels), all_daily, len(scores)
+
+    def _final_test(self, data: Dataset, develop: pl.DataFrame, final: pl.DataFrame,
+                    calibrator: IsotonicCalibrator, until: datetime) -> dict[str, Any] | None:
+        """One look at the untouched days, by a model that never saw them. Nothing is chosen from it."""
         try:
-            m = self._model_class(
-                horizon=self._horizon.id, feature_set_version=self._features.id
-            )
-            if is_ranker:
-                m.fit(X, y, dates=dates)
-            else:
-                m.fit(X, y)
-            iids = [
-                InstrumentId(r) if ":" in str(r) else InstrumentId(f"{market}:{r}")
-                for r in holdout_df["instrument_id"].to_list()
-            ]
-            fcs = m.predict_distribution(holdout_df.select(feat_cols), iids, until)
-            if len(fcs) != holdout_df.height:
-                logger.warning("Holdout: model returned %d of %d forecasts; skipped",
-                               len(fcs), holdout_df.height)
-                return None
-            scores = np.array([f.expected_return for f in fcs])
-            labels = holdout_df["label"].to_numpy()
-            per_date = ic_by_date(holdout_df["event_time"].to_numpy(), scores, labels)
-            r = per_date["rank_ic"]
-            if len(r) < 3:
-                return None
-            lo, hi = block_bootstrap_ci(r, min_block=fwd_days)
-            out: dict[str, Any] = {
-                "rank_ic_mean": float(np.mean(r)), "rank_ic_ci": [float(lo), float(hi)],
-                "hit_rate": float(np.mean(r > 0)), "n_days": int(len(r)),
-                "tstat_overlap_adjusted": (
-                    None if np.isnan(ic_tstat_overlap(r, fwd_days))
-                    else float(ic_tstat_overlap(r, fwd_days))),
-                "start": str(holdout_df["event_time"].min())[:10],
-                "end": str(holdout_df["event_time"].max())[:10],
-            }
-            if calibrator is not None:
-                cal = compute_calibration_report(calibrator.transform(scores), labels)
-                out["brier_score"], out["roc_auc"] = cal.brier_score, cal.roc_auc
-            logger.info("Holdout: rank IC %.4f over %d days (%s → %s)",
-                        out["rank_ic_mean"], out["n_days"], out["start"], out["end"])
-            return out
+            scores = self._score(self._fit(data, develop), data, final, until)
         except Exception as exc:
-            logger.warning("Holdout scoring failed: %s", exc)
+            logger.warning("The final test failed: %s", exc)
             return None
+        labels = final["label"].to_numpy()
+        daily = rank_ic_by_date(final["event_time"].to_numpy(), scores, labels)
+        if len(daily) < 3:
+            return None
+        quality = calibration_report(calibrator.transform(scores), labels)
+        return {**self._measure(daily), "brier_score": quality.brier_score, "roc_auc": quality.roc_auc,
+                "start": str(final["event_time"].min())[:10], "end": str(final["event_time"].max())[:10]}
+
+    def holdout_signals(self, data: Dataset, signal: str = "model") -> pl.DataFrame:
+        """
+        Scores for the untouched final days: [event_time, instrument_id, signal, label].
+
+        ``signal="model"``: by a model that learned only from the days before them.
+        ``signal="momentum"``: the last 20 days' return, which needs no learning.
+        """
+        develop, final = self._split_holdout(data.rows)
+        if final is None:
+            raise ValueError("Not enough history to keep final test days aside. Download more first.")
+        if signal == "momentum":
+            scores = final["ret_20d"].fill_null(0.0).to_numpy()
+        else:
+            scores = self._score(self._fit(data, develop), data, final, datetime.now(tz=UTC))
+        return final.select("event_time", "instrument_id", "label").with_columns(
+            pl.Series("signal", scores))
+
+
+def _symbol(instrument: object) -> str:
+    return str(instrument).split(":")[-1].upper()

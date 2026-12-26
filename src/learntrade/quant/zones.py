@@ -20,6 +20,7 @@ The same function computes the levels for every past date, so the rules can be t
 from __future__ import annotations
 
 import math
+from datetime import timedelta
 from typing import Any
 
 import numpy as np
@@ -32,6 +33,7 @@ HORIZON_LABELS = {"short": "Short term (about 2 weeks)", "swing": "Swing (about 
                   "long": "Long term (about 6 months)"}
 MIN_BARS = 60          # fewer than this and no zones are drawn
 LONG_WINDOW = 756      # 3 years of trading days
+HISTORY = timedelta(days=1150)     # what to load to draw every zone
 
 
 def _f(x: Any) -> float:
@@ -145,9 +147,11 @@ def _basis(horizon: str, z: dict[str, np.ndarray], i: int) -> list[str]:
     if horizon == "swing":
         buy = ("Buy zone: a pullback to the 50-day average (the trend is up)." if up else
                "Buy zone: near the 20-day low. The trend is not up, so wait for it to turn.")
-        return [buy, "Sell zone: just under the 60-day high.", "Stop: one typical daily move below the buy zone."]
+        return [buy, "Sell zone: just under the 60-day high.",
+                "Stop: one typical daily move below the buy zone."]
     return ["Buy zone: the cheapest 30% of the stock's own 3-year price range.",
-            "Sell zone: the dearest 20% of that range.", "Stop: two typical daily moves below the cheapest 5%."]
+            "Sell zone: the dearest 20% of that range.",
+            "Stop: two typical daily moves below the cheapest 5%."]
 
 
 def clean_bars(df: pl.DataFrame) -> pl.DataFrame:
@@ -180,12 +184,11 @@ def zones_now(df: pl.DataFrame) -> dict[str, Any] | None:
         if any(np.isnan(v) for v in vals.values()):
             continue
         state = str(state_arrays(z, h)[i])
-        r = lambda v: round(float(v), 2)
+        edge = {k: round(float(v), 2) for k, v in vals.items()}
         out["horizons"][h] = {
             "label": HORIZON_LABELS[h], "days": HORIZON_DAYS[h],
-            "buy": [r(vals["buy_lo"]), r(vals["buy_hi"])],
-            "sell": [r(vals["sell_lo"]), r(vals["sell_hi"])],
-            "stop": r(vals["stop"]),
+            "buy": [edge["buy_lo"], edge["buy_hi"]], "sell": [edge["sell_lo"], edge["sell_hi"]],
+            "stop": edge["stop"],
             "state": state, "state_text": _STATE_TEXT[state],
             "to_buy_pct": round(float(vals["buy_hi"] / close - 1), 4),    # negative = below today's price
             "to_sell_pct": round(float(vals["sell_lo"] / close - 1), 4),

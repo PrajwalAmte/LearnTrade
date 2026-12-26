@@ -1,14 +1,11 @@
-"""
-Calibration tests — isotonic calibrator, calibration metrics.
-"""
+"""Probabilities that match how often things really happened."""
 
 from __future__ import annotations
 
 import numpy as np
 import pytest
 
-from learntrade.quant.calibration.isotonic import IsotonicCalibrator
-from learntrade.quant.calibration.metrics import compute_calibration_report
+from learntrade.quant.calibration import IsotonicCalibrator, calibration_report
 
 
 def _make_data(n: int = 500, seed: int = 42) -> tuple[np.ndarray, np.ndarray]:
@@ -64,7 +61,7 @@ def test_calibration_report_brier_better_than_naive():
     cal = IsotonicCalibrator()
     cal.fit(scores, labels)
     p = cal.transform(scores)
-    report = compute_calibration_report(p, labels)
+    report = calibration_report(p, labels)
     # Naive predictor (always 0.5): Brier = 0.25
     assert report.brier_score < 0.26
     assert 0 < report.roc_auc <= 1.0
@@ -76,6 +73,6 @@ def test_calibration_report_perfect_model():
     n = 100
     labels = np.concatenate([np.ones(n // 2), -np.ones(n // 2)])
     p = np.concatenate([np.ones(n // 2) * 0.99, np.ones(n // 2) * 0.01])
-    report = compute_calibration_report(p, labels)
+    report = calibration_report(p, labels)
     assert report.brier_score < 0.01
     assert report.roc_auc > 0.99

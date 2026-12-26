@@ -1,21 +1,16 @@
-"""
-Label generation tests — forward returns, PIT enforcement, benchmark excess returns.
-"""
+"""What the models learn to predict: the return that came next, less the index's."""
 
 from __future__ import annotations
 
 import datetime as _dt
-from datetime import datetime, timezone
+from datetime import datetime
 
 import polars as pl
 import pytest
 
-from learntrade.quant.targets.labels import (
-    compute_forward_returns,
-    merge_features_labels,
-)
+from learntrade.quant.labels import benchmark_returns, forward_returns
 
-UTC = timezone.utc
+UTC = _dt.UTC
 
 
 def _bars(n_days: int = 30, n_instruments: int = 2) -> pl.DataFrame:
@@ -38,7 +33,7 @@ def _bars(n_days: int = 30, n_instruments: int = 2) -> pl.DataFrame:
 
 def test_forward_returns_shape():
     bars = _bars(n_days=30, n_instruments=2)
-    labels = compute_forward_returns(bars, forward_days=5)
+    labels = forward_returns(bars, forward_days=5)
     assert "instrument_id" in labels.columns
     assert "event_time" in labels.columns
     assert "label" in labels.columns
@@ -47,7 +42,7 @@ def test_forward_returns_shape():
 
 def test_forward_returns_no_nan_in_middle():
     bars = _bars(n_days=50, n_instruments=1)
-    labels = compute_forward_returns(bars, forward_days=5)
+    labels = forward_returns(bars, forward_days=5)
     # Last 5 rows must be dropped (no forward value available)
     assert len(labels) <= 50 - 5
 
@@ -56,7 +51,7 @@ def test_forward_returns_values_correct():
     """The 5-day forward return at row i must equal log(close[i+5] / close[i])."""
     import numpy as np
     bars = _bars(n_days=20, n_instruments=1)
-    labels = compute_forward_returns(bars, forward_days=5)
+    labels = forward_returns(bars, forward_days=5)
     bars_sorted = bars.sort("event_time")
     closes = bars_sorted["adj_close"].to_list()
     # Row 0 → forward return = log(closes[5] / closes[0])
@@ -68,7 +63,7 @@ def test_forward_returns_values_correct():
 def test_label_available_at_is_future():
     """label_available_at must be strictly after event_time."""
     bars = _bars(n_days=30)
-    labels = compute_forward_returns(bars, forward_days=5)
+    labels = forward_returns(bars, forward_days=5)
     # For every row: label_available_at > event_time
     # (bars are daily, so available_at = event_time + 5 bars)
     for row in labels.iter_rows(named=True):
@@ -80,23 +75,16 @@ def test_label_available_at_is_future():
 def test_forward_returns_requires_positive_forward_days():
     bars = _bars()
     with pytest.raises(ValueError):
-        compute_forward_returns(bars, forward_days=0)
+        forward_returns(bars, forward_days=0)
 
 
-def test_merge_features_labels_inner_join():
+def test_the_index_move_is_taken_off():
     bars = _bars(n_days=30, n_instruments=2)
-    labels = compute_forward_returns(bars, forward_days=5)
-
-    # Create a simple features DataFrame (same schema as labels)
-    features = bars.select([
-        pl.col("instrument_id"),
-        pl.col("event_time"),
-        (pl.col("close") / pl.col("close").shift(1).over("instrument_id")).log().alias("ret_1d"),
-    ]).drop_nulls()
-
-    merged = merge_features_labels(features, labels)
-    assert len(merged) > 0
-    assert "label" in merged.columns
-    assert "ret_1d" in merged.columns
-    # No nulls in label
-    assert merged["label"].is_not_null().all()
+    index = bars.filter(pl.col("instrument_id") == "XNYS:SYM0")
+    against = forward_returns(bars, 5, benchmark_returns(index, 5))
+    plain = forward_returns(bars, 5)
+    assert against.filter(pl.col("instrument_id") == "XNYS:SYM0")["label"].abs().max() < 1e-12
+    joined = plain.join(against, on=["instrument_id", "event_time"], suffix="_excess")
+    own = joined.pivot(on="instrument_id", index="event_time", values=["label", "label_excess"])
+    gap = own["label_XNYS:SYM1"] - own["label_XNYS:SYM0"] - own["label_excess_XNYS:SYM1"]
+    assert gap.abs().max() < 1e-12

@@ -9,9 +9,9 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 
 from learntrade.core.types import InstrumentId, Observation
-from learntrade.data.freshness import price_dates, weekdays_behind
+from learntrade.data.freshness import list_dates, price_dates, weekdays_behind
 from learntrade.data.providers.yahoo import YahooProvider
-from learntrade.data.store.pit import PITStore
+from learntrade.data.store import PITStore
 from learntrade.portfolio import book, thesis
 from learntrade.portfolio import resolve as lookup
 from learntrade.portfolio.analysis import analyse
@@ -64,8 +64,8 @@ def yahoo(monkeypatch):
             yield from bars(str(iid), prices.get(str(iid), []), known=datetime.now(tz=UTC))
 
     monkeypatch.setattr(YahooProvider, "fetch", fetch)
-    monkeypatch.setattr(YahooProvider, "_fetch_splits", lambda self, iid: [])
-    monkeypatch.setattr(YahooProvider, "_fetch_fundamentals", lambda self, iid: [])
+    monkeypatch.setattr(YahooProvider, "corporate_actions", lambda self, iid: [])
+    monkeypatch.setattr(YahooProvider, "fundamentals", lambda self, iid: [])
     monkeypatch.setattr(lookup, "resolve", lambda raw, resolver: [
         Holding(r.name or r.symbol, 0, None, kind="stock", asset_class="Indian stocks",
                 id=f"XNSE:{r.symbol}" if f"XNSE:{r.symbol}" in prices else None) for r in raw])
@@ -127,8 +127,8 @@ def test_a_portfolio_is_dated_by_its_prices_not_by_the_clock(data):
     assert a["as_of"] == a["prices"]["date"] == day and a["prices"]["stale"]
 
 
-def test_the_checks_and_the_ai_tools_say_when_prices_are_old(data, monkeypatch):
-    from learntrade import mcp_server
+def test_the_checks_and_the_ai_tools_say_when_prices_are_old(data):
+    from learntrade.mcp_server import brief_portfolio
     from learntrade.portfolio.advisor import checks
 
     store, folder = data
@@ -138,8 +138,7 @@ def test_the_checks_and_the_ai_tools_say_when_prices_are_old(data, monkeypatch):
     items = [i for i in checks(store, folder, state)["items"] if i["rule"] == "stale_prices"]
     assert len(items) == 1 and "20 days ago" in items[0]["message"]
     day = (NOW - timedelta(days=20)).date().isoformat()
-    monkeypatch.setattr(mcp_server, "_call", lambda fn, *a: {"ready": True, **state.analysis})
-    out = mcp_server.tool_portfolio()
+    out = brief_portfolio({"ready": True, **state.analysis})
     assert out["as_of"] == out["holdings"][0]["price_date"] == day and out["prices"]["stale"]
 
     store.ingest(bars("XNSE:AAA", [100.0] * 100))
@@ -147,9 +146,8 @@ def test_the_checks_and_the_ai_tools_say_when_prices_are_old(data, monkeypatch):
     assert "stale_prices" not in {i["rule"] for i in checks(store, folder, state)["items"]}
 
 
-def test_the_stock_list_is_as_old_as_most_of_it(tmp_path, monkeypatch):
+def test_the_stock_list_is_as_old_as_most_of_it(tmp_path):
     """Updating the prices of a few holdings must not make the whole list look fresh."""
-    from learntrade.api.routes import workspace as w
     from learntrade.quant.profile import reference
     from learntrade.quant.screener import ideas
 
@@ -161,7 +159,7 @@ def test_the_stock_list_is_as_old_as_most_of_it(tmp_path, monkeypatch):
     first = reference(store, "XNSE", tmp_path, NOW)
     assert ideas(store, "XNSE", tmp_path, None, now=NOW)["scanned"] == 5    # looked at, not found
     old = (NOW - timedelta(days=40)).date().isoformat()
-    assert first["as_of"] == old and w._list_prices(store, "XNSE")["date"] == old
+    assert first["as_of"] == old and list_dates(store, "XNSE")["date"] == old
     # The rest catches up to a day that was already there: the saved comparison must be redone.
     for i in ids[1:]:
         store.ingest(bars(i, [200.0] * 300, end=2), replace=True)
@@ -212,14 +210,15 @@ def test_a_different_company_with_the_same_symbol_is_left_alone(data, yahoo):
 
 def test_a_bse_only_portfolio_still_uses_the_nse_list(data):
     """BSE sorts before NSE, and there is no BSE list to search or compare with."""
-    from learntrade.api.routes import workspace as w
+    from learntrade.quant.profile import comparison_market
+    from learntrade.quant.screener import ideas_market
 
     store, _ = data
     store.ingest([stock_list("XNSE", ["S1"])])
-    assert w._list_market(store, "XBOM", NOW) == "XNSE"
-    assert w._list_market(store, "XNYS", NOW) == "XNYS"
-    assert w._ideas_market(store, ["XBOM:A", "XBOM:B", "XNSE:C", "AMFI:1"], NOW) == "XNSE"
-    assert w._ideas_market(store, ["AMFI:1"], NOW) is None
+    assert comparison_market(store, "XBOM", NOW) == "XNSE"
+    assert comparison_market(store, "XNYS", NOW) == "XNYS"
+    assert ideas_market(store, ["XBOM:A", "XBOM:B", "XNSE:C", "AMFI:1"], NOW) == "XNSE"
+    assert ideas_market(store, ["AMFI:1"], NOW) is None
 
 
 def test_nothing_is_downloaded_twice_when_there_are_trades(data, monkeypatch):
@@ -236,8 +235,8 @@ def test_nothing_is_downloaded_twice_when_there_are_trades(data, monkeypatch):
         return fetch
     providers: dict[str, YahooProvider] = {}
     monkeypatch.setattr(YahooProvider, "fetch", answer("prices"))
-    monkeypatch.setattr(YahooProvider, "_fetch_splits", answer("splits"))
-    monkeypatch.setattr(YahooProvider, "_fetch_fundamentals", answer("financials"))
+    monkeypatch.setattr(YahooProvider, "corporate_actions", answer("splits"))
+    monkeypatch.setattr(YahooProvider, "fundamentals", answer("financials"))
     save_holdings(folder, [stock("AAA"), stock("BBB")], "test")
 
     both = {"XNSE:AAA", "XNSE:BBB"}

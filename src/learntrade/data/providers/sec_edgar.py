@@ -1,71 +1,48 @@
 """
-SEC EDGAR provider — 10-K, 10-Q, 8-K filings with true available_at timestamps.
+US company financials from the SEC, with the true date each number was filed. Public domain, no key.
 
-Uses the SEC EDGAR submissions API (no key required; User-Agent header mandatory).
-acceptanceDateTime is the exact UTC moment EDGAR accepted the filing — this gives
-pit_level = "full", making SEC EDGAR data safe for validated backtests.
-
-Set LEARNTRADE_SEC_USER_AGENT="Your Name your@email.com" in .env as required by SEC.
-Rate limit: max 10 requests/second per SEC policy.
+The SEC asks every program to say who runs it: set LEARNTRADE_SEC_USER_AGENT="Your Name
+your@email.com" in .env. It allows at most 10 requests a second.
 """
 
 from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime, timedelta, timezone
-from typing import Iterable, Literal
+from collections.abc import Iterable
+from datetime import UTC, datetime, timedelta
 
 import httpx
 from tenacity import retry, stop_after_attempt, wait_exponential
 
 from learntrade.core.types import InstrumentId, Observation
-from learntrade.data.providers.base import (
-    FetchRequest,
-    PitLevel,
-    ProviderCapability,
-)
+from learntrade.data.providers.base import FetchRequest, ProviderCapability
 
 logger = logging.getLogger(__name__)
-
-FILING_FORMS = {"10-K", "10-Q", "8-K", "10-K/A", "10-Q/A", "DEF 14A", "S-1", "S-11"}
 
 
 class SECEDGARProvider:
     id = "sec_edgar"
-    capabilities: set[ProviderCapability] = {"filings", "fundamentals"}
+    capabilities: set[ProviderCapability] = {"fundamentals"}
     markets: set[str] = {"XNYS", "XNAS", "XASE"}
-    pit_level: dict[ProviderCapability, PitLevel] = {"filings": "full", "fundamentals": "full"}
-    licence = "SEC EDGAR data is public domain. User-Agent header with contact info required."
 
     _TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
-    _SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
     _FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
     _MIN_INTERVAL = 0.12  # 10 req/s max
 
     def __init__(self, user_agent: str) -> None:
-        if not user_agent or "@" not in user_agent:
-            raise ValueError(
-                "SEC EDGAR requires a User-Agent with your name and email. "
-                "Set LEARNTRADE_SEC_USER_AGENT='Your Name your@email.com' in .env"
-            )
-        self._user_agent = user_agent
         self._headers = {"User-Agent": user_agent, "Accept": "application/json"}
         self._ticker_cik: dict[str, int] | None = None
         self._last_request_time = 0.0
 
     def fetch(self, request: FetchRequest) -> Iterable[Observation]:
         self._ensure_ticker_map()
-        forms = request.extra.get("forms", FILING_FORMS)
         for instrument_id in sorted(request.instruments):
             cik = self._cik_for(instrument_id.symbol)
             if cik is None:
                 logger.debug("No CIK found for %s", instrument_id.symbol)
                 continue
-            if request.capability == "fundamentals":
-                yield from self._fetch_fundamentals(instrument_id, cik, request.since)
-                continue
-            yield from self._fetch_filings(instrument_id, cik, request.since, request.until, forms)
+            yield from self._fetch_fundamentals(instrument_id, cik, request.since)
 
     def _cik_for(self, symbol: str) -> int | None:
         if not self._ticker_cik:
@@ -107,70 +84,6 @@ class SECEDGARProvider:
                 logger.warning("Could not load SEC EDGAR ticker map: %s", cause)
             self._ticker_cik = {}
 
-    def _fetch_filings(
-        self,
-        instrument_id: InstrumentId,
-        cik: int,
-        since: datetime,
-        until: datetime,
-        forms: set[str],
-    ) -> Iterable[Observation]:
-        self._rate_limit()
-        try:
-            data = self._get_json(self._SUBMISSIONS_URL.format(cik=cik))
-        except Exception as exc:
-            logger.warning("EDGAR submissions error for CIK %d: %s", cik, exc)
-            return
-
-        recent = data.get("filings", {}).get("recent", {})
-        accessions = recent.get("accessionNumber", [])
-        filing_dates = recent.get("filingDate", [])
-        form_types = recent.get("form", [])
-        acceptance_dts = recent.get("acceptanceDateTime", [])
-        primary_docs = recent.get("primaryDocument", [])
-
-        for i in range(len(accessions)):
-            form = form_types[i] if i < len(form_types) else ""
-            if form not in forms:
-                continue
-
-            fd_str = filing_dates[i] if i < len(filing_dates) else None
-            if not fd_str:
-                continue
-            event_time = datetime.strptime(fd_str, "%Y-%m-%d").replace(tzinfo=timezone.utc)
-            if event_time < since or event_time > until:
-                continue
-
-            # True available_at: EDGAR acceptance timestamp (UTC)
-            adt = acceptance_dts[i] if i < len(acceptance_dts) else None
-            if adt:
-                try:
-                    available_at = datetime.fromisoformat(adt.replace("Z", "+00:00"))
-                except ValueError:
-                    available_at = event_time + timedelta(hours=18)
-            else:
-                available_at = event_time + timedelta(hours=18)
-
-            yield Observation(
-                instrument_id=instrument_id,
-                source_id="sec_edgar",
-                kind="filing",
-                event_time=event_time,
-                available_at=available_at,
-                payload={
-                    "accession_number": accessions[i],
-                    "form": form,
-                    "filing_date": fd_str,
-                    "cik": cik,
-                    "primary_document": primary_docs[i] if i < len(primary_docs) else None,
-                    "url": (
-                        f"https://www.sec.gov/Archives/edgar/data/{cik}/"
-                        f"{accessions[i].replace('-', '')}/{primary_docs[i] if i < len(primary_docs) else ''}"
-                    ),
-                },
-                pit_level="full",
-            )
-
     @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=1, max=10))
     def _get_json(self, url: str) -> dict:
         self._rate_limit()
@@ -211,7 +124,7 @@ _PERIOD_DAYS = {"annual": (340, 380), "quarterly": (80, 100)}
 
 
 def _d(text: str) -> datetime:
-    return datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+    return datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=UTC)
 
 
 def _entries(gaap: dict, tag: str) -> list[dict]:
@@ -262,10 +175,10 @@ def parse_company_facts(
                     continue
                 days = (_d(end) - _d(start)).days
                 for kind, (lo, hi) in _PERIOD_DAYS.items():
-                    if lo <= days <= hi and (kind, end) not in done and not (
-                            metric in stmts.get((kind, end), {})):
-                        keep((kind, end), metric, r["val"], r["filed"])
-                        done.add((kind, end))
+                    key = (kind, end)
+                    if lo <= days <= hi and key not in done and metric not in stmts.get(key, {}):
+                        keep(key, metric, r["val"], r["filed"])
+                        done.add(key)
 
     for metric, tags in _DURATION_TAGS.items():
         duration_metric(metric, tags)
@@ -291,7 +204,7 @@ def parse_company_facts(
                     keep((kind, end), "shares", r["val"], r["filed"])
 
     out: list[Observation] = []
-    ingested_at = datetime.now(tz=timezone.utc)
+    ingested_at = datetime.now(tz=UTC)
     for (kind, end), metrics in sorted(stmts.items()):
         event_time = _d(end)
         if event_time < since or len(metrics) < 3 or not (
@@ -308,6 +221,5 @@ def parse_company_facts(
             payload={"period": kind, "period_end": end, "filed": filed,
                      **{m: v for m, (v, _) in metrics.items()}},
             source_version=kind,
-            pit_level="full",
         ))
     return out

@@ -17,7 +17,6 @@ import logging
 import re
 import time
 from dataclasses import asdict, dataclass
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -51,7 +50,7 @@ class Holding:
         return asdict(self)
 
     @classmethod
-    def from_dict(cls, d: dict[str, Any]) -> "Holding":
+    def from_dict(cls, d: dict[str, Any]) -> Holding:
         return cls(**{k: d.get(k) for k in cls.__dataclass_fields__ if k in d})
 
 
@@ -171,7 +170,8 @@ class Resolver:
                 if meta.get("symbol", "").upper() == ticker.upper() and meta.get("regularMarketPrice"):
                     quote = {"symbol": meta["symbol"], "exchange": "NSI" if ticker.endswith(".NS") else "BSE",
                              "quoteType": "ETF" if meta.get("instrumentType") == "ETF" else "EQUITY",
-                             "sector": None, "longname": meta.get("longName"), "shortname": meta.get("shortName")}
+                             "sector": None, "longname": meta.get("longName"),
+                             "shortname": meta.get("shortName")}
         except Exception as exc:
             logger.warning("Symbol check failed for %s: %s", ticker, exc)
             return None

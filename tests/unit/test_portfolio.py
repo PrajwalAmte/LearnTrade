@@ -4,21 +4,27 @@ from __future__ import annotations
 
 import io
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pytest
 
 from learntrade.core.types import InstrumentId, Observation
-from learntrade.data.store.pit import PITStore
+from learntrade.data.store import PITStore
 from learntrade.portfolio.analysis import analyse
 from learntrade.portfolio.book import load_holdings, parse_mfapi, save_holdings
 from learntrade.portfolio.importer import parse_holdings
 from learntrade.portfolio.resolve import (
-    Holding, Resolver, etf_class, fund_class, parse_amfi, resolve, size_hint,
+    Holding,
+    Resolver,
+    etf_class,
+    fund_class,
+    parse_amfi,
+    resolve,
+    size_hint,
 )
 
-UTC = timezone.utc
+UTC = UTC
 
 KITE = b"""Instrument,Qty.,Avg. cost,LTP,Invested,Cur. val,P&L,Net chg.,Day chg.
 HDFCBANK,40,805.25,950,32210,38000,5790,17.98,0.5
@@ -224,6 +230,7 @@ def test_ordinary_price_move_is_not_mistaken_for_a_split(tmp_path):
 
 def test_web_import_starts_a_job_and_saves_the_file(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
+
     from learntrade.api import jobs
     from learntrade.api.app import create_app
     from learntrade.core import config as cfgmod

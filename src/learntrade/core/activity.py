@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 _NAME = ".learntrade_job.json"
@@ -25,14 +25,11 @@ def mark_job(data_dir: Path, title: str) -> None:
     p = _path(data_dir)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps({"pid": os.getpid(), "title": title,
-                             "started": datetime.now(tz=timezone.utc).isoformat(timespec="seconds")}))
+                             "started": datetime.now(tz=UTC).isoformat(timespec="seconds")}))
 
 
 def clear_job(data_dir: Path) -> None:
-    try:
-        _path(data_dir).unlink()
-    except FileNotFoundError:
-        pass
+    _path(data_dir).unlink(missing_ok=True)
 
 
 def _alive(pid: int) -> bool:

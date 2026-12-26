@@ -8,15 +8,14 @@ Returns, tax, checks and rebalancing all start from this.
 from __future__ import annotations
 
 import bisect
-from collections.abc import Iterator
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from learntrade.core.types import InstrumentId
 from learntrade.data.freshness import STALE_AFTER, weekdays_behind
-from learntrade.data.store.pit import PITStore
+from learntrade.data.store import PITStore
 from learntrade.portfolio.analysis import analyse
 from learntrade.portfolio.book import load_holdings, load_trades, portfolio_dir
 from learntrade.portfolio.ledger import Txn, adjust, assign_ids
@@ -25,7 +24,6 @@ from learntrade.portfolio.resolve import Holding, Resolver, etf_class, fund_clas
 from learntrade.portfolio.tax import Lot, Sale, match_lots
 from learntrade.quant.trust import is_company
 
-UTC = UTC
 NIFTY50, NIFTY500 = "XNSE:NIFTY50", "XNSE:NIFTY500"
 
 
@@ -79,7 +77,7 @@ class State:
         return self.held_before(iid, date.max)
 
 
-def closes(store: Any, ids: list[str], since: datetime, now: datetime) -> dict[str, Series]:
+def closes(store: PITStore, ids: list[str], since: datetime, now: datetime) -> dict[str, Series]:
     if not ids:
         return {}
     bars = store.query_bars([InstrumentId(i) for i in ids], as_of=now, since=since)
@@ -130,7 +128,7 @@ def reconcile(rows: list[dict[str, Any]], state: State) -> list[dict[str, Any]]:
     return out
 
 
-def load_state(store: Any, data_dir: Any, now: datetime | None = None,
+def load_state(store: PITStore, data_dir: Path, now: datetime | None = None,
                offline: bool = False) -> State:
     now = now or datetime.now(tz=UTC)
     holdings, meta = load_holdings(data_dir)
@@ -170,7 +168,7 @@ def load_state(store: Any, data_dir: Any, now: datetime | None = None,
     return state
 
 
-def attach(store: Any, data_dir: Any, state: State, symbol: str, download: bool = False) -> str:
+def attach(store: PITStore, data_dir: Path, state: State, symbol: str, download: bool = False) -> str:
     """
     The instrument id for what someone typed ('TCS', 'XNSE:TCS', part of a holding's name), with
     its description and prices loaded into ``state`` even when it is not held.
@@ -237,10 +235,3 @@ def attach(store: Any, data_dir: Any, state: State, symbol: str, download: bool 
             "kind": "stock" if company else "etf",
             "asset_class": "Indian stocks" if company else etf_class(name.get("name") or iid)}
     return iid
-
-
-@contextmanager
-def open_state(data_dir: Any, lock_wait: float | None = None) -> Iterator[tuple[Any, State]]:
-    """The price store and the loaded state, closing the store afterwards."""
-    with PITStore(data_dir, lock_wait=lock_wait) as store:
-        yield store, load_state(store, data_dir)

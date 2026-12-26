@@ -313,7 +313,7 @@ def test_a_reason_can_be_saved_and_closed_from_the_page(client):
     from datetime import UTC, datetime, timedelta
 
     from learntrade.core.types import InstrumentId, Observation
-    from learntrade.data.store.pit import PITStore
+    from learntrade.data.store import PITStore
     now = datetime.now(tz=UTC)
     with PITStore(Path(os.environ["LEARNTRADE_DATA_DIR"])) as store:
         store.ingest([Observation(

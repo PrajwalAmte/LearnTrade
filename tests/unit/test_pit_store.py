@@ -1,19 +1,20 @@
-"""
-PITStore tests — schema, ingest, PIT golden rule enforcement, universe, snapshots.
-"""
+"""The data file: saving, never showing what was not public yet, and stock lists by date."""
 
 from __future__ import annotations
 
-import tempfile
-from datetime import datetime, timezone
+import subprocess
+import sys
+import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
-from learntrade.core.types import InstrumentId, Instrument, Observation
-from learntrade.data.store.pit import PITStore
+from learntrade.core.types import InstrumentId, Observation
+from learntrade.data.store import PITStore
+from learntrade.setup.demo import generate_demo_data
 
-UTC = timezone.utc
+UTC = UTC
 
 
 @pytest.fixture()
@@ -45,15 +46,14 @@ def test_ingest_and_count(store: PITStore) -> None:
            for d in range(2, 6)]
     n = store.ingest(obs)
     assert n == 4
-    stats = store.stats()
-    assert stats["total_observations"] == 4
+    assert store.count() == 4
 
 
 def test_ingest_idempotent(store: PITStore) -> None:
     obs = [_make_obs("XNYS:IBM", datetime(2024, 1, 2, tzinfo=UTC), datetime(2024, 1, 2, tzinfo=UTC))]
     store.ingest(obs)
     store.ingest(obs)  # duplicate — must not double-count
-    assert store.stats()["total_observations"] == 1
+    assert store.count() == 1
 
 
 def test_pit_golden_rule(store: PITStore) -> None:
@@ -82,19 +82,6 @@ def test_query_bars_respects_since(store: PITStore) -> None:
         datetime.fromisoformat(str(t)).replace(tzinfo=UTC) >= since
         for t in df["event_time"].to_list()
     )
-
-
-def test_register_instrument(store: PITStore) -> None:
-    inst = Instrument(
-        id=InstrumentId("XNYS:IBM"),
-        mic="XNYS",
-        symbol="IBM",
-        currency="USD",
-    )
-    store.register_instrument(inst)
-    instruments = store.get_instruments("XNYS")
-    assert len(instruments) == 1
-    assert instruments[0]["symbol"] == "IBM"
 
 
 def test_universe_roundtrip(store: PITStore) -> None:
@@ -132,13 +119,19 @@ def test_universe_pit_enforcement(store: PITStore) -> None:
     assert universe == []
 
 
-def test_create_snapshot(store: PITStore) -> None:
-    snapshot_id = store.create_snapshot("test snapshot", datetime(2024, 1, 1, tzinfo=UTC))
-    assert len(snapshot_id) == 36  # UUID format
+def test_opening_waits_until_another_program_lets_go_of_the_file(tmp_path: Path) -> None:
+    PITStore(tmp_path).close()
+    code = "import duckdb,sys,time; c = duckdb.connect(sys.argv[1]); print('ok', flush=True); time.sleep(1.5)"
+    with subprocess.Popen([sys.executable, "-c", code, str(tmp_path / "learntrade.duckdb")],
+                          stdout=subprocess.PIPE, text=True) as other:
+        assert other.stdout.readline().strip() == "ok"
+        start = time.monotonic()
+        with PITStore(tmp_path, lock_wait=20):
+            assert time.monotonic() - start > 0.5
 
 
-def test_stats_by_kind(store: PITStore) -> None:
-    store.ingest([_make_obs("XNYS:IBM", datetime(2024, 1, d + 1, tzinfo=UTC), datetime(2024, 1, d + 1, tzinfo=UTC))
-                  for d in range(3)])
-    stats = store.stats()
-    assert stats["by_kind"]["bar"] == 3
+def test_a_market_is_summed_up_by_its_prices(store: PITStore) -> None:
+    generate_demo_data(store, n_days=100, seed=1)
+    (market,) = store.bar_summary_by_market()
+    assert market["mic"] == "XNYS" and market["demo"]
+    assert store.last_bar_time("XNYS") is not None and store.last_bar_time("XNSE") is None

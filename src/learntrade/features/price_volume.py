@@ -1,289 +1,130 @@
 """
-Price / volume feature computation.
+The numbers a model sees about each stock on each day.
 
-All features are computed from adjusted close prices and volume.
-The function respects PIT because bars are fetched with available_at <= as_of
-before being passed here — no data beyond as_of is ever read.
+Price and volume indicators, plus company financials once enough stocks have them. Each is compared
+with the other stocks on the same day (``..._cs``), so the model learns "stronger than the others
+today" instead of levels that drift with the whole market.
 """
 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
-import numpy as np
 import polars as pl
 
+from learntrade.features.fundamentals import FUNDAMENTAL_FEATURES, attach_fundamentals
+
 if TYPE_CHECKING:
-    from learntrade.data.store.pit import PITStore
+    from learntrade.core.types import InstrumentId
+    from learntrade.data.store import PITStore
 
-FEATURE_SET_VERSION = "price_volume_v2_cs"
-FEATURE_SET_VERSION_FUND = "price_fund_v4_cs"   # v4: + company size
+PRICE_FEATURES = [
+    "ret_1d", "ret_5d", "ret_20d", "ret_60d",       # log return over the last n days
+    "mom_5d", "mom_20d",                            # the same without the latest day
+    "ewma_vol_20d",                                 # yearly volatility, recent days counting more
+    "vol_surprise_20d",                             # volume against its recent average
+    "amihud_20d",                                   # how far the price moves per share traded
+    "high_52w_ratio",                               # price against its highest in a year
+]
+# Saved with each model. Change them whenever the features change, so older models are retrained.
+PRICE_ONLY, WITH_FUNDAMENTALS = "price_volume_v2_cs", "price_fund_v4_cs"
 
-_MIN_FUNDAMENTAL_STOCKS = 5   # need a cross-section for the normalisation to mean anything
-
-
-def compute_price_volume_features(
-    bars: pl.DataFrame,
-    return_windows: list[int] | None = None,
-    mom_windows: list[int] | None = None,
-    vol_window: int = 20,
-) -> pl.DataFrame:
-    """
-    Compute price/volume features from OHLCV bars in-place.
-
-    Input columns required: instrument_id, event_time, close, volume
-    Optional: adj_close (falls back to close if absent)
-    Returns the same DataFrame with feature columns appended.
-    """
-    return_windows = return_windows or [1, 5, 20, 60]
-    mom_windows = mom_windows or [5, 20]
-
-    bars = bars.sort(["instrument_id", "event_time"])
-
-    # Use adjusted close if available; fall back to close
-    has_adj = "adj_close" in bars.columns
-    close_expr = (
-        pl.when(pl.col("adj_close").is_not_null()).then(pl.col("adj_close")).otherwise(pl.col("close"))
-        if has_adj
-        else pl.col("close")
-    )
-
-    exprs: list[pl.Expr] = []
-
-    # Log returns over multiple windows
-    for w in return_windows:
-        exprs.append(
-            (close_expr / close_expr.shift(w).over("instrument_id"))
-            .log()
-            .alias(f"ret_{w}d")
-        )
-
-    # Momentum: return from t-w-1 to t-1 (excludes most recent bar — avoids short-term reversal)
-    for w in mom_windows:
-        exprs.append(
-            (
-                close_expr.shift(1).over("instrument_id")
-                / close_expr.shift(w + 1).over("instrument_id")
-            )
-            .log()
-            .alias(f"mom_{w}d")
-        )
-
-    # EWMA volatility (annualised from daily log returns)
-    log_ret = (close_expr / close_expr.shift(1).over("instrument_id")).log()
-    exprs.append(
-        log_ret.ewm_std(span=vol_window, adjust=True)
-        .over("instrument_id")
-        .mul(math.sqrt(252))
-        .alias(f"ewma_vol_{vol_window}d")
-    )
-
-    # Volume surprise: log(vol / ewma_vol). Clip to >= 1 before logging so a
-    # zero-volume bar (illiquid stock, holiday half-day) produces 0 instead of
-    # -inf — an infinite feature value crashes every downstream model (ridge,
-    # LightGBM) that isn't expecting it.
-    vol_f = pl.col("volume").cast(pl.Float64, strict=False)
-    vol_f_safe = vol_f.clip(lower_bound=1.0)
-    exprs.append(
-        (vol_f_safe.log() - vol_f_safe.ewm_mean(span=vol_window).over("instrument_id").log())
-        .alias(f"vol_surprise_{vol_window}d")
-    )
-
-    # Amihud illiquidity proxy: |1-day return| / volume (rolling mean over vol_window)
-    amihud_raw = log_ret.abs() / vol_f.clip(lower_bound=1.0)
-    exprs.append(
-        amihud_raw.rolling_mean(window_size=vol_window).over("instrument_id")
-        .alias(f"amihud_{vol_window}d")
-    )
-
-    # 52-week high ratio (momentum at the slowest horizon)
-    exprs.append(
-        (close_expr / close_expr.rolling_max(window_size=252).over("instrument_id"))
-        .alias("high_52w_ratio")
-    )
-
-    return bars.with_columns(exprs)
+_MIN_STOCKS = 5             # fewer give nothing to compare a stock with
+_LOOKBACK = timedelta(days=400)     # enough earlier days for the 52-week high
 
 
-def feature_names(
-    return_windows: list[int] | None = None,
-    mom_windows: list[int] | None = None,
-    vol_window: int = 20,
-) -> list[str]:
-    """Return the feature column names produced by compute_price_volume_features."""
-    return_windows = return_windows or [1, 5, 20, 60]
-    mom_windows = mom_windows or [5, 20]
-    names = [f"ret_{w}d" for w in return_windows]
-    names += [f"mom_{w}d" for w in mom_windows]
-    names += [f"ewma_vol_{vol_window}d", f"vol_surprise_{vol_window}d",
-              f"amihud_{vol_window}d", "high_52w_ratio"]
-    return names
+def price_volume_features(bars: pl.DataFrame) -> pl.DataFrame:
+    """``bars`` (instrument_id, event_time, close, volume and, if known, adj_close), sorted, with a
+    column for each of PRICE_FEATURES."""
+    def back(e: pl.Expr, days: int) -> pl.Expr:
+        return e.shift(days).over("instrument_id")
 
-
-_MIN_NAMES_FOR_ZSCORE = 5
+    bars = bars.sort(["instrument_id", "event_time"]).with_columns(
+        pl.col(c).cast(pl.Float64, strict=False)
+        for c in ("close", "adj_close", "volume") if c in bars.columns)
+    close = pl.coalesce("adj_close", "close") if "adj_close" in bars.columns else pl.col("close")
+    # At least one share, so a day without trading gives 0 and not minus infinity.
+    volume = pl.col("volume").clip(lower_bound=1.0)
+    daily = (close / back(close, 1)).log()
+    return bars.with_columns(
+        *((close / back(close, n)).log().alias(f"ret_{n}d") for n in (1, 5, 20, 60)),
+        *((back(close, 1) / back(close, n + 1)).log().alias(f"mom_{n}d") for n in (5, 20)),
+        (daily.ewm_std(span=20, adjust=True).over("instrument_id") * math.sqrt(252)).alias("ewma_vol_20d"),
+        (volume.log() - volume.ewm_mean(span=20).over("instrument_id").log()).alias("vol_surprise_20d"),
+        (daily.abs() / volume).rolling_mean(window_size=20).over("instrument_id").alias("amihud_20d"),
+        (close / close.rolling_max(window_size=252).over("instrument_id")).alias("high_52w_ratio"))
 
 
 def add_cross_sectional(df: pl.DataFrame, cols: list[str], date_col: str | None) -> pl.DataFrame:
     """
-    Append ``{col}_cs``: each feature z-scored across stocks on the same date (clipped to +/-5).
+    Append ``{col}_cs``: how many standard deviations a stock is from that day's average (at most 5).
 
-    The model then learns "stronger than the other stocks TODAY" instead of raw values that
-    drift with the market regime. With fewer than 5 stocks on a date there is no meaningful
-    cross-section, so the value is 0 (neutral) rather than noise.
+    A missing value counts as average, and so does everything on a day with fewer than 5 stocks.
+    ``date_col`` None: all rows are the same day.
     """
     exprs = []
     for c in cols:
-        mean, std, cnt = pl.col(c).mean(), pl.col(c).std(), pl.col(c).count()
+        mean, std, known = pl.col(c).mean(), pl.col(c).std(), pl.col(c).count()
         if date_col:
-            mean, std, cnt = mean.over(date_col), std.over(date_col), cnt.over(date_col)
+            mean, std, known = mean.over(date_col), std.over(date_col), known.over(date_col)
         z = ((pl.col(c) - mean) / (std + 1e-8)).clip(-5.0, 5.0)
-        exprs.append(
-            pl.when(cnt >= _MIN_NAMES_FOR_ZSCORE).then(z).otherwise(0.0)
-            .fill_nan(0.0).fill_null(0.0).alias(f"{c}_cs")   # missing value = neutral
-        )
+        exprs.append(pl.when(known >= _MIN_STOCKS).then(z).otherwise(0.0)
+                     .fill_nan(0.0).fill_null(0.0).alias(f"{c}_cs"))
     return df.with_columns(exprs)
 
 
-@dataclass
-class PriceVolumeFeatureSet:
-    """
-    Versioned feature set for price/volume features.
-    Implements the FeatureSet protocol.
-    """
-
-    id: str = FEATURE_SET_VERSION
-    version: str = "1"
-    requires: list[str] = field(default_factory=lambda: ["bars_daily"])
-    return_windows: list[int] = field(default_factory=lambda: [1, 5, 20, 60])
-    mom_windows: list[int] = field(default_factory=lambda: [5, 20])
-    vol_window: int = 20
-    cross_sectional: bool = True
-    fundamentals: bool = False   # add valuation / quality / growth (see features.fundamentals)
-
-    def __post_init__(self) -> None:
-        if self.fundamentals and self.id == FEATURE_SET_VERSION:
-            self.id = FEATURE_SET_VERSION_FUND
-            self.requires = self.requires + ["fundamentals"]
+@dataclass(frozen=True)
+class FeatureSet:
+    fundamentals: bool = False          # include company financials
 
     @property
-    def fundamental_names(self) -> list[str]:
-        from learntrade.features.fundamentals import FUNDAMENTAL_FEATURES
-        return list(FUNDAMENTAL_FEATURES) if self.fundamentals else []
+    def id(self) -> str:
+        return WITH_FUNDAMENTALS if self.fundamentals else PRICE_ONLY
 
     @property
-    def raw_feature_names(self) -> list[str]:
-        """The plain indicators (ret_20d, ...), kept in the output for display and fallbacks."""
-        return feature_names(self.return_windows, self.mom_windows, self.vol_window)
+    def raw(self) -> list[str]:
+        """The plain indicators, before stocks are compared with each other."""
+        return PRICE_FEATURES + (FUNDAMENTAL_FEATURES if self.fundamentals else [])
 
     @property
-    def feature_names(self) -> list[str]:
-        """What the models are trained on: cross-sectionally normalised indicators, plus the
-        raw volatility level (used to scale each stock's forecast range)."""
-        raw = self.raw_feature_names
-        if not self.cross_sectional:
-            return raw + self.fundamental_names
-        return ([f"{c}_cs" for c in raw] + [f"ewma_vol_{self.vol_window}d"]
-                + [f"{c}_cs" for c in self.fundamental_names])
+    def columns(self) -> list[str]:
+        """What the models learn from: the compared indicators, and each stock's own volatility,
+        which sets the width of its forecast range."""
+        return ([f"{c}_cs" for c in PRICE_FEATURES] + ["ewma_vol_20d"]
+                + ([f"{c}_cs" for c in FUNDAMENTAL_FEATURES] if self.fundamentals else []))
 
-    def _out_cols(self) -> list[str]:
-        raw = self.raw_feature_names + self.fundamental_names
-        return raw + ([f"{c}_cs" for c in raw] if self.cross_sectional else [])
-
-    def _with_fundamentals(
-        self, df: pl.DataFrame, store: "PITStore", as_of: datetime, date_col: str | None,
-    ) -> pl.DataFrame:
-        """Join valuation/quality/growth features onto rows that carry ``close``."""
-        from learntrade.features.fundamentals import FUNDAMENTAL_FEATURES, attach_fundamentals
-        stmts = store.query_fundamentals(as_of, None)
-        splits = store.query_splits()
-        if date_col is None:     # inference: price date is the latest bar
-            df = df.with_columns(pl.lit(as_of).alias("_asof_date"))
-            df = attach_fundamentals(df, stmts, "_asof_date", splits=splits).drop("_asof_date")
-        else:
-            df = attach_fundamentals(df, stmts, date_col, splits=splits)
-        return add_cross_sectional(df, FUNDAMENTAL_FEATURES, date_col) if self.cross_sectional else df
-
-    def compute(
-        self,
-        instruments: list,
-        as_of: datetime,
-        store: "PITStore",
-        lookback_days: int = 400,
-    ) -> pl.DataFrame:
-        """Return the most recent feature row per instrument (inference)."""
-        since = as_of - timedelta(days=lookback_days)
-        bars = store.query_bars(instruments, as_of=as_of, since=since)
+    def latest(self, instruments: list[InstrumentId], as_of: datetime, store: PITStore) -> pl.DataFrame:
+        """One row per stock, from its newest prices known at ``as_of``."""
+        bars = store.query_bars(instruments, as_of=as_of, since=as_of - _LOOKBACK)
         if bars.is_empty():
             return pl.DataFrame()
-        bars = _cast_ohlcv(bars)
-        featured = compute_price_volume_features(
-            bars, self.return_windows, self.mom_windows, self.vol_window
-        )
-        latest = (
-            featured.sort(["instrument_id", "event_time"])
-            .group_by("instrument_id")
-            .last()
-            .select(["instrument_id", "close"] + self.raw_feature_names)
-        )
-        if self.fundamentals:
-            latest = self._with_fundamentals(latest, store, as_of, None)
-        if self.cross_sectional:
-            latest = add_cross_sectional(latest, self.raw_feature_names, None)
-        return latest.select(["instrument_id"] + self._out_cols())
+        rows = (price_volume_features(bars).group_by("instrument_id").last()
+                .with_columns(pl.lit(as_of).alias("event_time")))
+        return self._complete(rows, as_of, store, None)
 
-    def compute_history(
-        self,
-        instruments: list,
-        since: datetime,
-        until: datetime,
-        store: "PITStore",
-        lookback_days: int = 400,
-    ) -> pl.DataFrame:
-        """Return feature rows for all dates in [since, until] (training)."""
-        fetch_since = since - timedelta(days=lookback_days)
-        bars = store.query_bars(instruments, as_of=until, since=fetch_since)
+    def history(self, instruments: list[InstrumentId], since: datetime, until: datetime,
+                store: PITStore) -> pl.DataFrame:
+        """One row per stock and day."""
+        bars = store.query_bars(instruments, as_of=until, since=since - _LOOKBACK)
         if bars.is_empty():
             return pl.DataFrame()
-        bars = _cast_ohlcv(bars)
-        featured = compute_price_volume_features(
-            bars, self.return_windows, self.mom_windows, self.vol_window
-        )
-        required = self.raw_feature_names[:3]  # need at least ret_1d, ret_5d, ret_20d
-        hist = (
-            featured
-            .filter(
-                (pl.col("event_time") >= since) & (pl.col("event_time") <= until)
-            )
-            .select(["instrument_id", "event_time", "close"] + self.raw_feature_names)
-            .drop_nulls(subset=[c for c in required if c in featured.columns])
-        )
+        rows = (price_volume_features(bars).filter(pl.col("event_time").is_between(since, until))
+                .drop_nulls(["ret_1d", "ret_5d", "ret_20d"]))
+        return self._complete(rows, until, store, "event_time")
+
+    def _complete(self, rows: pl.DataFrame, as_of: datetime, store: PITStore,
+                  date_col: str | None) -> pl.DataFrame:
         if self.fundamentals:
-            hist = self._with_fundamentals(hist, store, until, "event_time")
-        if self.cross_sectional:
-            hist = add_cross_sectional(hist, self.raw_feature_names, "event_time")
-        return hist.select(["instrument_id", "event_time"] + self._out_cols())
+            rows = attach_fundamentals(rows, store.query_fundamentals(as_of, None), "event_time",
+                                       splits=store.query_splits())
+        compared = add_cross_sectional(rows, self.raw, date_col)
+        return compared.select("instrument_id", "event_time", *self.raw, *(f"{c}_cs" for c in self.raw))
 
 
-def _cast_ohlcv(bars: pl.DataFrame) -> pl.DataFrame:
-    casts = {c: pl.Float64 for c in ["open", "high", "low", "close", "volume", "adj_close"]
-             if c in bars.columns}
-    return bars.with_columns([pl.col(c).cast(t, strict=False) for c, t in casts.items()])
-
-
-def has_fundamentals(store: "PITStore", market: str | None = None) -> bool:
-    """True once enough stocks OF THIS MARKET have statements for the features to mean anything.
-
-    Per market: financials stored for one market must not change another market's features
-    (that would invalidate its trained model and add all-zero columns)."""
-    try:
-        return store.count_fundamental_stocks(market) >= _MIN_FUNDAMENTAL_STOCKS
-    except Exception:
-        return False
-
-
-def default_feature_set(store: "PITStore", market: str | None = None) -> PriceVolumeFeatureSet:
-    """The feature set for a market: fundamentals are included when that market has them."""
-    return PriceVolumeFeatureSet(fundamentals=has_fundamentals(store, market))
+def default_feature_set(store: PITStore, market: str) -> FeatureSet:
+    """With company financials once at least 5 of THIS market's stocks have them. One market's
+    financials must not change another's features: that would make its model useless."""
+    return FeatureSet(fundamentals=store.count_fundamental_stocks(market) >= _MIN_STOCKS)

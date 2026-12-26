@@ -27,6 +27,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from learntrade.data.store import PITStore
+
 logger = logging.getLogger(__name__)
 
 MIN_RANK_IC, MIN_T = 0.02, 2.0
@@ -81,7 +83,7 @@ def judge(cv_ic: float | None, t: float | None, hold_ic: float | None) -> bool:
 
 
 def run_sweep(
-    store: Any, market: str, since: datetime, until: datetime,
+    store: PITStore, market: str, since: datetime, until: datetime,
     groups: dict[str, set[str] | None], horizons: list[str], feature_sets: list[str],
     models: dict[str, type], holdout_days: int = 120,
 ) -> SweepResult:

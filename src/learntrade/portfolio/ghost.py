@@ -34,7 +34,7 @@ LOWER = 0.98             # "below your average cost" means at least 2% below it
 
 
 class _Replay:
-    def __init__(self, state: State):
+    def __init__(self, state: State) -> None:
         self.state = state
         self.index = state.prices.get(NIFTY50)
         today = state.now.date()

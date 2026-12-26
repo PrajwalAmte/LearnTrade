@@ -1,27 +1,24 @@
 """
-Yahoo Finance provider — EOD bars via the v8 chart API.
+Daily prices, financial statements, splits and dividends from Yahoo Finance. No key needed; for
+personal, non-commercial use only.
 
-pit_level = "none": Yahoo has no restatement vintages, so available_at is set
-to the ingestion time. Use this data for research only, never for validated
-backtests (which will show a PIT-level warning in their reports).
+Yahoo revises old prices without saying so, so a price counts as known from the moment it was
+downloaded.
 """
 
 from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime, timedelta, timezone
-from typing import Iterable, Literal
+from collections.abc import Iterable
+from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 import httpx
 from tenacity import retry, stop_after_attempt, wait_exponential
 
 from learntrade.core.types import InstrumentId, Observation
-from learntrade.data.providers.base import (
-    FetchRequest,
-    PitLevel,
-    ProviderCapability,
-)
+from learntrade.data.providers.base import FetchRequest, ProviderCapability
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +34,7 @@ _MIC_SUFFIX: dict[str, str] = {
     "XTSE": ".TO",
     "XPAR": ".PA",
     "XAMS": ".AS",
+    "XSES": ".SI",
 }
 
 
@@ -67,16 +65,21 @@ _FUNDAMENTAL_FIELDS: dict[str, str] = {
 FUNDAMENTAL_LAG_DAYS: dict[str, int] = {"quarterly": 60, "annual": 90}
 
 
+def yahoo_ticker(instrument_id: InstrumentId) -> str:
+    """How Yahoo writes a symbol, e.g. XNSE:TCS -> TCS.NS."""
+    alias = _SYMBOL_ALIAS.get(str(instrument_id))
+    if alias:
+        return alias
+    symbol = instrument_id.symbol
+    if instrument_id.mic in ("XNYS", "XNAS"):
+        symbol = symbol.replace(".", "-")   # Yahoo writes BRK.B as BRK-B
+    return symbol + _MIC_SUFFIX.get(instrument_id.mic, "")
+
+
 class YahooProvider:
     id = "yahoo"
     capabilities: set[ProviderCapability] = {"bars_daily", "fundamentals", "corporate_actions"}
     markets: Literal["*"] = "*"
-    pit_level: dict[ProviderCapability, PitLevel] = {"bars_daily": "none", "fundamentals": "partial",
-                                                  "corporate_actions": "partial"}
-    licence = (
-        "Yahoo Finance data is for personal, non-commercial research use only. "
-        "See https://legal.yahoo.com/us/en/yahoo/terms/product-atos/apiforydn/index.html"
-    )
 
     _CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{ticker}"
     _HEADERS = {
@@ -96,16 +99,16 @@ class YahooProvider:
     def fetch(self, request: FetchRequest) -> Iterable[Observation]:
         for instrument_id in sorted(request.instruments):
             if request.capability == "fundamentals":
-                yield from self._fetch_fundamentals(instrument_id)
+                yield from self.fundamentals(instrument_id)
             elif request.capability == "corporate_actions":
-                yield from self._fetch_splits(instrument_id)
+                yield from self.corporate_actions(instrument_id)
             else:
                 yield from self._fetch_bars(instrument_id, request.since, request.until)
 
-    def _fetch_splits(self, instrument_id: InstrumentId) -> Iterable[Observation]:
+    def corporate_actions(self, instrument_id: InstrumentId) -> Iterable[Observation]:
         """Stock splits (ex-dates and ratios), needed to put per-share financials and
         split-adjusted prices in the same units; and dividends, for portfolio returns."""
-        ticker = self._to_yahoo_ticker(instrument_id)
+        ticker = yahoo_ticker(instrument_id)
         if ticker.startswith("^"):
             return
         self._rate_limit()
@@ -113,7 +116,7 @@ class YahooProvider:
             with httpx.Client(headers=self._HEADERS, timeout=30) as client:
                 resp = client.get(self._CHART_URL.format(ticker=ticker), params={
                     "interval": "1mo", "period1": 946684800,
-                    "period2": int(datetime.now(tz=timezone.utc).timestamp()),
+                    "period2": int(datetime.now(tz=UTC).timestamp()),
                     "events": "div,split"})
                 resp.raise_for_status()
                 data = resp.json()
@@ -123,9 +126,9 @@ class YahooProvider:
         yield from parse_splits(instrument_id, data)
         yield from parse_dividends(instrument_id, data)
 
-    def _fetch_fundamentals(self, instrument_id: InstrumentId) -> Iterable[Observation]:
+    def fundamentals(self, instrument_id: InstrumentId) -> Iterable[Observation]:
         """Annual and quarterly statements. Indices/ETFs simply return nothing."""
-        ticker = self._to_yahoo_ticker(instrument_id)
+        ticker = yahoo_ticker(instrument_id)
         if ticker.startswith("^"):
             return
         self._rate_limit()
@@ -137,7 +140,7 @@ class YahooProvider:
                 resp = client.get(
                     self._FUNDAMENTALS_URL.format(ticker=ticker),
                     params={"type": types, "merge": "false", "period1": 1100000000,
-                            "period2": int(datetime.now(tz=timezone.utc).timestamp()) + 86400 * 400},
+                            "period2": int(datetime.now(tz=UTC).timestamp()) + 86400 * 400},
                 )
                 resp.raise_for_status()
                 data = resp.json()
@@ -149,7 +152,7 @@ class YahooProvider:
     def _fetch_bars(
         self, instrument_id: InstrumentId, since: datetime, until: datetime
     ) -> Iterable[Observation]:
-        ticker = self._to_yahoo_ticker(instrument_id)
+        ticker = yahoo_ticker(instrument_id)
         self._rate_limit()
         try:
             data = self._get_chart(ticker, since, until)
@@ -170,13 +173,13 @@ class YahooProvider:
         if meta.get("instrumentType"):
             # What kind of asset this is (EQUITY, ETF, INDEX, MUTUALFUND): funds and indices are
             # not companies and must not be scored like one.
-            today = datetime.now(tz=timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+            today = datetime.now(tz=UTC).replace(hour=0, minute=0, second=0, microsecond=0)
             yield Observation(
                 instrument_id=instrument_id, source_id="yahoo", kind="other",
-                event_time=today, available_at=datetime.now(tz=timezone.utc),
+                event_time=today, available_at=datetime.now(tz=UTC),
                 payload={"instrument_type": meta.get("instrumentType"),
                          "name": meta.get("longName") or meta.get("shortName")},
-                source_version="instrument_meta", pit_level="none",
+                source_version="instrument_meta",
             )
         timestamps = result.get("timestamp") or []
         quote = (result.get("indicators") or {}).get("quote") or [{}]
@@ -185,10 +188,10 @@ class YahooProvider:
             ((result.get("indicators") or {}).get("adjclose") or [{}])[0]
             .get("adjclose") or [None] * len(timestamps)
         )
-        ingested_at = datetime.now(tz=timezone.utc)
+        ingested_at = datetime.now(tz=UTC)
 
         for i, ts in enumerate(timestamps):
-            event_time = datetime.fromtimestamp(ts, tz=timezone.utc)
+            event_time = datetime.fromtimestamp(ts, tz=UTC)
             # Skip days outside the requested range
             if event_time < since or event_time > until:
                 continue
@@ -197,7 +200,7 @@ class YahooProvider:
                 source_id="yahoo",
                 kind="bar",
                 event_time=event_time,
-                available_at=ingested_at,  # no PIT guarantee
+                available_at=ingested_at,
                 payload={
                     "open": quote.get("open", [None])[i],
                     "high": quote.get("high", [None])[i],
@@ -206,7 +209,6 @@ class YahooProvider:
                     "volume": quote.get("volume", [None])[i],
                     "adj_close": adjclose_list[i],
                 },
-                pit_level="none",
             )
 
     @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=1, max=10))
@@ -229,16 +231,6 @@ class YahooProvider:
         if elapsed < self._MIN_INTERVAL:
             time.sleep(self._MIN_INTERVAL - elapsed)
         self._last_request_time = time.time()
-
-    def _to_yahoo_ticker(self, instrument_id: InstrumentId) -> str:
-        alias = _SYMBOL_ALIAS.get(str(instrument_id))
-        if alias:
-            return alias
-        suffix = _MIC_SUFFIX.get(instrument_id.mic, "")
-        symbol = instrument_id.symbol
-        if instrument_id.mic in ("XNYS", "XNAS") and "." in symbol:
-            symbol = symbol.replace(".", "-")   # Yahoo writes BRK.B as BRK-B
-        return f"{symbol}{suffix}"
 
 
 def parse_fundamentals(instrument_id: InstrumentId, data: dict) -> list[Observation]:
@@ -269,11 +261,11 @@ def parse_fundamentals(instrument_id: InstrumentId, data: dict) -> list[Observat
                 if raw is None or not end:
                     continue
                 by_period.setdefault((period, end), {})[name] = float(raw)
-    ingested_at = datetime.now(tz=timezone.utc)
+    ingested_at = datetime.now(tz=UTC)
     out: list[Observation] = []
     for (period, end), metrics in sorted(by_period.items()):
         try:
-            event_time = datetime.strptime(end, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            event_time = datetime.strptime(end, "%Y-%m-%d").replace(tzinfo=UTC)
         except ValueError:
             continue
         out.append(Observation(
@@ -285,7 +277,6 @@ def parse_fundamentals(instrument_id: InstrumentId, data: dict) -> list[Observat
             ingested_at=ingested_at,
             payload={"period": period, "period_end": end, **metrics},
             source_version=period,
-            pit_level="partial",
         ))
     return out
 
@@ -299,12 +290,12 @@ def parse_splits(instrument_id: InstrumentId, data: dict) -> list[Observation]:
         num, den, ts = item.get("numerator"), item.get("denominator"), item.get("date")
         if not num or not den or ts is None:
             continue
-        when = datetime.fromtimestamp(ts, tz=timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        when = datetime.fromtimestamp(ts, tz=UTC).replace(hour=0, minute=0, second=0, microsecond=0)
         out.append(Observation(
             instrument_id=instrument_id, source_id="yahoo", kind="corporate_action",
             event_time=when, available_at=when,
             payload={"type": "split", "ratio": float(num) / float(den)},
-            source_version="split", pit_level="partial",
+            source_version="split",
         ))
     return sorted(out, key=lambda o: o.event_time)
 
@@ -319,12 +310,12 @@ def parse_dividends(instrument_id: InstrumentId, data: dict) -> list[Observation
         amount, ts = item.get("amount"), item.get("date")
         if not amount or ts is None:
             continue
-        when = datetime.fromtimestamp(ts, tz=timezone.utc).replace(
+        when = datetime.fromtimestamp(ts, tz=UTC).replace(
             hour=0, minute=0, second=0, microsecond=0)
         out.append(Observation(
             instrument_id=instrument_id, source_id="yahoo", kind="corporate_action",
             event_time=when, available_at=when,
             payload={"type": "dividend", "amount": float(amount)},
-            source_version="dividend", pit_level="partial",
+            source_version="dividend",
         ))
     return sorted(out, key=lambda o: o.event_time)

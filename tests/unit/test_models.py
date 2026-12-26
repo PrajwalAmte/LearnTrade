@@ -1,11 +1,9 @@
-"""
-Model tests — Ridge, EWMA vol, fit/predict/save/load roundtrip.
-"""
+"""The models that rank stocks: learning, forecasting, saving and loading."""
 
 from __future__ import annotations
 
-import tempfile
-from datetime import datetime, timezone
+import pickle
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
@@ -13,10 +11,10 @@ import polars as pl
 import pytest
 
 from learntrade.core.types import InstrumentId
-from learntrade.quant.models.ewma_vol import EWMAVolModel
-from learntrade.quant.models.ridge import RidgeReturnModel
+from learntrade.quant import model_files
+from learntrade.quant.models import RidgeReturnModel, get_model
 
-UTC = timezone.utc
+UTC = UTC
 
 
 def _make_Xy(n: int = 200, n_features: int = 8, seed: int = 42) -> tuple[pl.DataFrame, pl.Series]:
@@ -70,27 +68,58 @@ def test_ridge_requires_min_samples():
         model.fit(X, y)
 
 
-def test_ewma_vol_known_value():
-    """With constant returns, EWMA vol should equal the constant * sqrt(252)."""
-    daily_ret = 0.01
-    r = np.full(100, daily_ret)
-    model = EWMAVolModel(span=20)
-    vol = model.predict_vol(r, annualise=True)
-    expected = daily_ret * np.sqrt(252)
-    # EWMA with exponentially decaying weights converges to daily_ret * sqrt(252)
-    assert abs(vol - expected) < expected * 0.05  # within 5%
+@pytest.mark.parametrize("name", ["lgbm", "lgbm_rank"])
+def test_the_tree_models_find_the_pattern_and_can_be_saved(name, tmp_path: Path):
+    X, y = _make_Xy(n=400)
+    days = pl.Series([datetime(2024, 1, 1 + i // 20, tzinfo=UTC) for i in range(400)])
+    model = get_model(name)("swing_20d", "v1")
+    model.fit(X, y, dates=days)
+    ids = [InstrumentId(f"XNYS:SYM{i:03d}") for i in range(400)]
+    scores = [f.expected_return for f in model.predict_distribution(X, ids, datetime.now(tz=UTC))]
+    assert np.corrcoef(scores, y.to_numpy())[0, 1] > 0.8
 
-
-def test_ewma_vol_zero_returns():
-    r = np.zeros(50)
-    model = EWMAVolModel(span=20)
-    vol = model.predict_vol(r, annualise=False)
-    assert vol == pytest.approx(0.0, abs=1e-9)
-
-
-def test_ewma_vol_save_load(tmp_path: Path):
-    model = EWMAVolModel(span=30)
-    path = str(tmp_path / "ewma.pkl")
+    path = str(tmp_path / "model.pkl")
     model.save(path)
-    loaded = EWMAVolModel.load(path)
-    assert loaded.span == 30
+    again = get_model(name).load(path).predict_distribution(X, ids, datetime.now(tz=UTC))
+    assert [f.expected_return for f in again] == pytest.approx(scores)
+
+
+def test_an_unknown_model_is_explained():
+    with pytest.raises(ValueError, match="ridge, lgbm, lgbm_rank"):
+        get_model("magic")
+
+
+def test_the_yearly_swing_does_not_depend_on_the_forecast_length():
+    """The same misses over one week and over one month mean very different yearly swings."""
+    X, y = _make_Xy()
+    ids = [InstrumentId(f"XNYS:SYM{i:03d}") for i in range(len(X))]
+    swing = {}
+    for horizon in ("swing_5d", "swing_20d"):
+        model = RidgeReturnModel(horizon, "v1")
+        model.fit(X, y)
+        swing[horizon] = model.predict_distribution(X, ids, datetime.now(tz=UTC))[0].volatility
+    assert swing["swing_5d"] == pytest.approx(2 * swing["swing_20d"])
+
+
+def test_a_model_saved_with_other_library_versions_is_not_used(tmp_path: Path):
+    """It might load and quietly give wrong numbers."""
+    X, y = _make_Xy()
+    model = RidgeReturnModel("swing_20d", "v1")
+    model.fit(X, y)
+    path = tmp_path / "model.pkl"
+    model.save(str(path))
+    with path.open("rb") as f:
+        header, content = pickle.load(f), pickle.load(f)
+    header["versions"]["scikit-learn"] = "0.1"
+    path.write_bytes(pickle.dumps(header) + pickle.dumps(content))
+    with pytest.raises(model_files.ModelCompatibilityError, match="scikit-learn 0.1"):
+        RidgeReturnModel.load(str(path))
+    path.write_bytes(pickle.dumps(content))                     # saved before versions were noted
+    with pytest.raises(model_files.ModelCompatibilityError, match="old LearnTrade"):
+        RidgeReturnModel.load(str(path))
+
+
+def test_each_model_has_its_own_files(tmp_path: Path):
+    ridge, lgbm = (model_files.paths(tmp_path, "XNYS", "swing_20d", m) for m in ("ridge_v1", "lgbm_v1"))
+    assert ridge.calibrator.name == "XNYS_swing_20d_ridge_v1_calibrator.pkl"
+    assert not set(ridge) & set(lgbm)
